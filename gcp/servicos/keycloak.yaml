@@ -1,8 +1,9 @@
-# Cloud Run: Keycloak (1 instância, cache local). Variáveis ${...} preenchidas pelo deploy.sh.
+# Cloud Run: Keycloak do produto (1 instância, cache local, um realm). Variáveis ${...} preenchidas pelo deploy.sh.
+# As variáveis REALM_* preenchem o realm na 1ª subida (keycloak/realm-<app>.json).
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: praia-keycloak
+  name: ${PRODUTO}-keycloak
   labels:
     cloud.googleapis.com/location: ${REGIAO}
   annotations:
@@ -19,7 +20,7 @@ spec:
         run.googleapis.com/network-interfaces: '[{"network":"${REDE}","subnetwork":"${SUBREDE}"}]'
         run.googleapis.com/vpc-access-egress: private-ranges-only
     spec:
-      serviceAccountName: praia-keycloak@${PROJETO}.iam.gserviceaccount.com
+      serviceAccountName: ${PRODUTO}-keycloak@${PROJETO}.iam.gserviceaccount.com
       containerConcurrency: 80
       timeoutSeconds: 300
       containers:
@@ -33,7 +34,7 @@ spec:
               value: jdbc:postgresql://${IP_SQL}:5432/keycloak?sslmode=require
             - name: KC_DB_USERNAME
               value: keycloak
-            # poucas conexões bastam para o login da equipe; o padrão (100) estouraria o banco pequeno
+            # poucas conexões bastam para o login; o padrão (100) estouraria o banco pequeno
             # (db-f1-micro aceita ~25, db-g1-small ~50, e a API também usa o mesmo banco)
             - name: KC_DB_POOL_MAX_SIZE
               value: '10'
@@ -41,9 +42,9 @@ spec:
               value: ${URL_KEYCLOAK}
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               value: bootstrap-admin
-            - name: PRAIA_URL_PUBLICA
+            - name: REALM_URL_PUBLICA
               value: ${URL_PUBLICA}
-            - name: PRAIA_ADMIN_EMAIL
+            - name: REALM_ADMIN_EMAIL
               value: ${ADMIN_EMAIL}
             - name: KC_DB_PASSWORD
               valueFrom:
@@ -51,12 +52,12 @@ spec:
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef: { name: keycloak-bootstrap-password, key: latest }
-            - name: PRAIA_API_CLIENT_SECRET
+            - name: REALM_API_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: { name: keycloak-api-client-secret, key: latest }
-            - name: PRAIA_ADMIN_SENHA_INICIAL
+            - name: REALM_ADMIN_SENHA_INICIAL
               valueFrom:
-                secretKeyRef: { name: praia-admin-senha-inicial, key: latest }
+                secretKeyRef: { name: admin-senha-inicial, key: latest }
           resources:
             limits:
               cpu: '1'

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Verificação dos scripts de infra SEM acessar o GCP (roda no GitHub Actions e no seu computador):
 #   bash gcp/testes/verificar.sh
-# 1. sintaxe de todos os scripts;  2. valores obrigatórios em cada ambiente;  3. proteção de ambiente;
-# 4. arquivos do Cloud Run gerados para cada ambiente;  5. fluxos do despertador com um gcloud simulado.
+# 1. sintaxe de todos os scripts;  2. valores obrigatórios em cada produto/ambiente;  3. proteção de produto/ambiente;
+# 3b. realms do Keycloak;  4. arquivos do Cloud Run gerados para cada produto/ambiente;
+# 5. fluxos do despertador com um gcloud simulado.
 set -uo pipefail
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -15,32 +16,70 @@ while IFS= read -r f; do
   if bash -n "$f" 2>"$TMP/erro"; then ok "${f#"$RAIZ"/}"; else falha "${f#"$RAIZ"/}: $(cat "$TMP/erro")"; fi
 done < <(find "$RAIZ/gcp" -name '*.sh' | sort)
 
-echo "== 2. valores obrigatórios em cada ambiente"
-OBRIGATORIOS=(AMBIENTE PROJETO REGIAO INSTANCIA_SQL SQL_TIER SQL_BACKUPS MAX_API DADOS_EXEMPLO REDE SUBREDE SUBREDE_FAIXA
-              GITHUB_REF_CONDICAO HORA_ACORDAR HORA_HIBERNAR DIAS FUSO SERVICOS_SEMPRE_PRONTOS MIN_INSTANCIAS HORAS_EXTRAS_PADRAO)
+echo "== 2. valores obrigatórios em cada produto/ambiente (gcp/ambientes/<produto>-<ambiente>.env)"
+OBRIGATORIOS=(PRODUTO APP AMBIENTE PROJETO REGIAO INSTANCIA_SQL SQL_TIER SQL_BACKUPS MAX_API DADOS_EXEMPLO REDE SUBREDE
+              SUBREDE_FAIXA GITHUB_REF_CONDICAO HORA_ACORDAR HORA_HIBERNAR DIAS FUSO SERVICOS_SEMPRE_PRONTOS MIN_INSTANCIAS
+              HORAS_EXTRAS_PADRAO)
 for env in "$RAIZ"/gcp/ambientes/*.env; do
   nome="$(basename "$env" .env)"
   faltando=$( (set +u; # shellcheck source=/dev/null
                source "$env"; for v in "${OBRIGATORIOS[@]}"; do [[ -n "${!v:-}" ]] || printf '%s ' "$v"; done) )
-  if [[ -z "$faltando" ]]; then ok "$nome"; else falha "$nome: faltam $faltando"; fi
+  if [[ -n "$faltando" ]]; then falha "$nome: faltam $faltando"; continue; fi
   # shellcheck source=/dev/null
-  [[ "$(source "$env"; echo "$AMBIENTE")" == "$nome" ]] || falha "$nome: AMBIENTE dentro do arquivo não bate com o nome"
+  IFS='|' read -r produto app servicos < <(source "$env"; echo "$PRODUTO|$APP|$SERVICOS_SEMPRE_PRONTOS")
+  # shellcheck source=/dev/null
+  [[ "$(source "$env"; echo "$PRODUTO-$AMBIENTE")" == "$nome" ]] || { falha "$nome: PRODUTO/AMBIENTE dentro do arquivo não batem com o nome"; continue; }
+  [[ -f "$RAIZ/gcp/servicos/$produto-api.yaml" ]] || { falha "$nome: falta gcp/servicos/$produto-api.yaml"; continue; }
+  [[ -f "$RAIZ/keycloak/realm-$app.json" ]] || { falha "$nome: falta keycloak/realm-$app.json"; continue; }
+  # o despertador só pode mexer nos serviços do próprio produto
+  for s in ${servicos//,/ }; do [[ "$s" == "$produto-"* ]] || falha "$nome: SERVICOS_SEMPRE_PRONTOS tem '$s' (de outro produto?)"; done
+  ok "$nome"
 done
 
-echo "== 3. proteção de ambiente (sem ambiente ou com nome errado, nada roda)"
-for arg in "" "staging"; do
-  if (bash "$RAIZ/gcp/ambiente.sh" "$arg") >/dev/null 2>&1; then falha "ambiente.sh aceitou '$arg'"; else ok "ambiente.sh recusa '${arg:-(vazio)}'"; fi
+echo "== 3. proteção de produto/ambiente (sem eles ou com nome errado, nada roda)"
+for args in "" "swell" "swell staging" "loja homologacao" "homologacao swell"; do
+  # shellcheck disable=SC2086  # separa produto e ambiente de propósito
+  if (bash "$RAIZ/gcp/ambiente.sh" $args) >/dev/null 2>&1; then falha "ambiente.sh aceitou '$args'"; else ok "ambiente.sh recusa '${args:-(vazio)}'"; fi
+done
+# produto desconhecido para antes de qualquer chamada ao GCP (gcloud de mentira que falha se for chamado)
+mkdir -p "$TMP/sem-gcloud"; printf '#!/usr/bin/env bash\necho "gcloud chamado" >&2; exit 99\n' > "$TMP/sem-gcloud/gcloud"
+chmod +x "$TMP/sem-gcloud/gcloud"
+if PATH="$TMP/sem-gcloud:$PATH" bash "$RAIZ/gcp/deploy.sh" loja homologacao >"$TMP/saida" 2>&1; then
+  falha "deploy.sh aceitou o produto 'loja'"
+elif grep -q "Informe o produto" "$TMP/saida"; then ok "deploy.sh recusa produto desconhecido sem chamar o GCP"
+else falha "deploy.sh com produto 'loja': $(tail -1 "$TMP/saida")"; fi
+
+echo "== 3b. realms do Keycloak (keycloak/realm-<app>.json, um por produto)"
+TEM_PY=0; python3 -c 'import json' 2>/dev/null && TEM_PY=1
+[[ $TEM_PY == 1 ]] || echo "  (sem python3: não conferi se os JSONs são válidos)"
+grep -q '^COPY realm.json ' "$RAIZ/keycloak/Dockerfile" || falha "keycloak/Dockerfile não copia realm.json"
+for realm in "$RAIZ"/keycloak/realm-*.json; do
+  nome="$(basename "$realm")"
+  if [[ $TEM_PY == 1 ]] && ! python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$realm" 2>"$TMP/erro"; then
+    falha "$nome: JSON inválido: $(tail -1 "$TMP/erro")"; continue
+  fi
+  # cada ${VARIAVEL} do realm precisa chegar ao contêiner do Keycloak (senão o import grava o texto literal)
+  faltam=""
+  for v in $(grep -o '\${[A-Z_]*}' "$realm" | tr -d '${}' | sort -u); do
+    grep -q "name: $v$" "$RAIZ/gcp/servicos/keycloak.yaml" || faltam="$faltam $v"
+  done
+  if [[ -n "$faltam" ]]; then falha "$nome: variáveis sem valor no keycloak.yaml:$faltam"; else ok "$nome"; fi
 done
 
-echo "== 4. arquivos do Cloud Run gerados para cada ambiente"
-VARS='${AMBIENTE} ${MAX_API} ${DADOS_EXEMPLO} ${PROJETO} ${REGIAO} ${REDE} ${SUBREDE} ${IP_SQL} ${URL_PUBLICA} ${URL_KEYCLOAK} ${ADMIN_EMAIL} ${IMAGEM_API} ${IMAGEM_KEYCLOAK} ${MIN_API} ${MIN_KEYCLOAK}'
+echo "== 4. arquivos do Cloud Run gerados para cada produto/ambiente"
+# mesma lista do gcp/deploy.sh
+VARS='${PRODUTO} ${AMBIENTE} ${MAX_API} ${DADOS_EXEMPLO} ${PROJETO} ${REGIAO} ${REDE} ${SUBREDE} ${IP_SQL} ${URL_PUBLICA} ${URL_KEYCLOAK} ${ADMIN_EMAIL} ${IMAGEM_API} ${IMAGEM_KEYCLOAK} ${MIN_API} ${MIN_KEYCLOAK}'
+if [[ "$(grep -o "^VARS='[^']*'" "$RAIZ/gcp/deploy.sh")" == "VARS='$VARS'" ]]; then ok "lista de variáveis igual à do deploy.sh"
+else falha "a lista VARS do deploy.sh mudou: atualize a deste teste"; fi
 if ! command -v envsubst >/dev/null; then
   echo "  (sem envsubst nesta máquina: etapa pulada)"
 else
   TEM_YAML=0; python3 -c 'import yaml' 2>/dev/null && TEM_YAML=1
   for env in "$RAIZ"/gcp/ambientes/*.env; do
     nome="$(basename "$env" .env)"
-    for servico in "$RAIZ"/gcp/servicos/*.yaml; do
+    # shellcheck source=/dev/null
+    produto="$(source "$env"; echo "$PRODUTO")"
+    for servico in "$RAIZ/gcp/servicos/keycloak.yaml" "$RAIZ/gcp/servicos/$produto-api.yaml"; do
       saida="$TMP/$nome-$(basename "$servico")"
       ( set -a; set +u
         # shellcheck source=/dev/null
@@ -53,6 +92,8 @@ else
       if [[ $TEM_YAML == 1 ]] && ! python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$saida" 2>"$TMP/erro"; then
         falha "$nome/$(basename "$servico"): YAML inválido: $(tail -1 "$TMP/erro")"; continue
       fi
+      # o serviço gerado leva o nome do produto (nunca publica um serviço com o nome do outro)
+      grep -q "^  name: $produto-" "$saida" || { falha "$nome/$(basename "$servico"): nome do serviço não começa com $produto-"; continue; }
       ok "$nome/$(basename "$servico")"
     done
   done
@@ -97,8 +138,8 @@ FALSO
 chmod +x "$TMP/bin/gcloud"
 echo NEVER > "$TMP/estado/banco"; : > "$TMP/estado/rotulo"; : > "$TMP/estado/pendente"
 despertador() {   # ação [horas] — AGORA_TESTE: madrugada (fora do horário); DIAS=0: nunca liga sozinho
-  env ESTADO="$TMP/estado" PATH="$TMP/bin:$PATH" PROJETO=teste REGIAO=southamerica-east1 INSTANCIA_SQL=praia-db \
-      SERVICOS=praia-keycloak DIAS=0 AGORA_TESTE=1795400000 bash "$RAIZ/gcp/despertador/despertador.sh" "$@" >"$TMP/saida" 2>&1
+  env ESTADO="$TMP/estado" PATH="$TMP/bin:$PATH" PROJETO=teste REGIAO=southamerica-east1 INSTANCIA_SQL=swell-db \
+      SERVICOS=swell-keycloak DIAS=0 AGORA_TESTE=1795400000 bash "$RAIZ/gcp/despertador/despertador.sh" "$@" >"$TMP/saida" 2>&1
 }
 estado() {   # o tempo passa: operações que o despertador deixou seguindo sozinhas (ex.: desligar o banco) terminam
   local f

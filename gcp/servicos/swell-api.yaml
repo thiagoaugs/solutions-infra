@@ -1,8 +1,9 @@
-# Cloud Run: API. Variáveis ${...} preenchidas pelo deploy.sh (envsubst).
+# Cloud Run: API do Swell (projeto swell-*). Dentro da aplicação o nome é "praia" (banco, usuários, variáveis).
+# Variáveis ${...} preenchidas pelo deploy.sh (envsubst).
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: praia-api
+  name: swell-api
   labels:
     cloud.googleapis.com/location: ${REGIAO}
   annotations:
@@ -20,7 +21,7 @@ spec:
         run.googleapis.com/network-interfaces: '[{"network":"${REDE}","subnetwork":"${SUBREDE}"}]'
         run.googleapis.com/vpc-access-egress: private-ranges-only
     spec:
-      serviceAccountName: praia-api@${PROJETO}.iam.gserviceaccount.com
+      serviceAccountName: swell-api@${PROJETO}.iam.gserviceaccount.com
       containerConcurrency: 80
       timeoutSeconds: 60
       containers:

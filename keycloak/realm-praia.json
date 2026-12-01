@@ -62,7 +62,7 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
-      "redirectUris": ["${PRAIA_URL_PUBLICA}/*"],
+      "redirectUris": ["${REALM_URL_PUBLICA}/*"],
       "webOrigins": ["+"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
@@ -90,7 +90,7 @@
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${PRAIA_API_CLIENT_SECRET}",
+      "secret": "${REALM_API_CLIENT_SECRET}",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false
@@ -100,11 +100,11 @@
     {
       "username": "admin",
       "enabled": true,
-      "email": "${PRAIA_ADMIN_EMAIL}",
+      "email": "${REALM_ADMIN_EMAIL}",
       "emailVerified": true,
       "firstName": "Administrador",
       "lastName": "Sistema",
-      "credentials": [{ "type": "password", "value": "${PRAIA_ADMIN_SENHA_INICIAL}", "temporary": true }],
+      "credentials": [{ "type": "password", "value": "${REALM_ADMIN_SENHA_INICIAL}", "temporary": true }],
       "requiredActions": ["UPDATE_PASSWORD"],
       "realmRoles": ["ADMIN"]
     },

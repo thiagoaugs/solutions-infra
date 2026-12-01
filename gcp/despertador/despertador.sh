@@ -17,7 +17,7 @@
 set -euo pipefail
 
 : "${PROJETO:?defina PROJETO}" "${REGIAO:?defina REGIAO}" "${INSTANCIA_SQL:?defina INSTANCIA_SQL}"
-SERVICOS="${SERVICOS:-praia-keycloak}"
+: "${SERVICOS:?defina SERVICOS (ex.: swell-keycloak,swell-api)}"
 MIN_INSTANCIAS="${MIN_INSTANCIAS:-1}"
 HORA_ACORDAR="${HORA_ACORDAR:-7}"
 HORA_HIBERNAR="${HORA_HIBERNAR:-20}"
