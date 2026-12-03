@@ -233,8 +233,8 @@ Regras dos workflows:
 
 ### Domínio próprio
 
-Preencha `DOMINIO` no arquivo do produto/ambiente (ex.: `swell.flexsolutionsit.com.br` no Swell,
-`app.roots.flexsolutionsit.com.br` na Roots, `teste.swell.flexsolutionsit.com.br` numa homologação), conecte o domínio
+Preencha `DOMINIO` no arquivo do produto/ambiente (ex.: `app.swell.flexsolutionsit.com.br` no Swell,
+`app.roots.flexsolutionsit.com.br` na Roots, `teste.swell.flexsolutionsit.com.br` numa homologação; o endereço sem `app.` fica para a landing page), conecte o domínio
 no Console do Firebase daquele projeto (Hosting → Adicionar domínio personalizado) e faça deploy. No Swell, a URL do
 QR Code passa a usar o domínio: decida o endereço da produção **antes de imprimir os QR Codes**.
 
