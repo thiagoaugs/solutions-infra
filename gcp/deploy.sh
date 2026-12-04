@@ -125,13 +125,13 @@ if [[ "$(gcloud sql instances describe "$INSTANCIA_SQL" --project "$PROJETO" --f
   gcloud run jobs execute "$JOB_DESPERTADOR" --project "$PROJETO" --region "$REGIAO" --args=acordar,1 --wait
 fi
 
-# Preserva a instância mínima atual (definida pelo despertador); serviço novo começa com 1
+# Preserva a instância mínima atual (definida pelo despertador); serviço novo começa com a do ambiente (MIN_INSTANCIAS)
 min_atual() {
   gcloud run services describe "$1" --project "$PROJETO" --region "$REGIAO" --format=json 2>/dev/null \
     | grep -o '"autoscaling.knative.dev/minScale": *"[0-9]*"' | grep -o '[0-9]*"$' | tr -d '"' || true
 }
-MIN_KEYCLOAK=$(min_atual "$PRODUTO-keycloak"); MIN_KEYCLOAK="${MIN_KEYCLOAK:-1}"; export MIN_KEYCLOAK
-MIN_API=$(min_atual "$PRODUTO-api"); MIN_API="${MIN_API:-1}"; export MIN_API
+MIN_KEYCLOAK=$(min_atual "$PRODUTO-keycloak"); MIN_KEYCLOAK="${MIN_KEYCLOAK:-$MIN_INSTANCIAS}"; export MIN_KEYCLOAK
+MIN_API=$(min_atual "$PRODUTO-api"); MIN_API="${MIN_API:-$MIN_INSTANCIAS}"; export MIN_API
 # mesma lista em gcp/testes/verificar.sh
 VARS='${PRODUTO} ${AMBIENTE} ${MAX_API} ${DADOS_EXEMPLO} ${PROJETO} ${REGIAO} ${REDE} ${SUBREDE} ${IP_SQL} ${URL_PUBLICA} ${URL_KEYCLOAK} ${ADMIN_EMAIL} ${IMAGEM_API} ${IMAGEM_KEYCLOAK} ${MIN_API} ${MIN_KEYCLOAK}'
 

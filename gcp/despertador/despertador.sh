@@ -12,7 +12,8 @@
 #                     desligado o dia todo, pause o agendamento: gcloud scheduler jobs pause ...)
 #   status            mostra o estado atual
 #
-# Ligar = banco ALWAYS + serviços com instância mínima. Hibernar = serviços com mínimo 0 + banco NEVER.
+# Ligar = banco ALWAYS + serviços com instância mínima. Hibernar = serviços com mínimo 0 (esperando a revisão nova
+# subir; se ela falhar, o banco NÃO desliga) + banco NEVER.
 # Todas as ações são idempotentes: rodar de novo não muda nada se já estiver no estado certo.
 set -euo pipefail
 
@@ -81,18 +82,38 @@ servico_existe() {
   gcloud run services describe "$1" --project "$PROJETO" --region "$REGIAO" --format='value(metadata.name)' >/dev/null 2>&1
 }
 
-ajustar_min() {
+# A última revisão criada não ficou pronta (ex.: subiu com o banco já desligando e falhou na checagem de
+# inicialização). O tráfego continua na revisão anterior, com o mínimo ANTIGO, enquanto o modelo do serviço já mostra
+# o mínimo novo: sem esta conferência o despertador achava que estava tudo certo e nunca tentava de novo.
+revisao_falhou() {
+  local criada="" pronta=""
+  read -r criada pronta < <(gcloud run services describe "$1" --project "$PROJETO" --region "$REGIAO" \
+    --format='value(status.latestCreatedRevisionName,status.latestReadyRevisionName)' 2>/dev/null || true) || true
+  [[ -n "$criada" && "$criada" != "$pronta" ]]
+}
+
+ajustar_min() {   # serviço alvo [esperar]
   local servico="$1" alvo="$2" atual
   if ! servico_existe "$servico"; then log "$servico ainda não existe, ignorando"; return; fi
   atual=$(min_atual "$servico")
-  if [[ -z "$atual" && "$alvo" == "0" ]]; then return; fi   # serviço sem mínimo definido = 0
-  if [[ "$atual" != "$alvo" ]]; then
-    log "$servico: instâncias mínimas ${atual:-0} -> $alvo"
-    # --async: mudar o mínimo cria uma revisão nova e, sem isso, o gcloud espera ela ficar pronta (o Keycloak leva
-    # até 3 min para subir; a API, mais um), um serviço de cada vez, até para desligar. O Cloud Run termina sozinho.
-    gcloud run services update "$servico" --project "$PROJETO" --region "$REGIAO" \
-      --min-instances="$alvo" --async --quiet >/dev/null
+  # serviço sem mínimo definido = 0
+  if [[ "${atual:-0}" == "$alvo" ]] && ! revisao_falhou "$servico"; then return; fi
+  log "$servico: instâncias mínimas ${atual:-0} -> $alvo"
+  if [[ "${3:-}" == esperar ]]; then
+    # Hibernar: a revisão nova precisa SUBIR antes de o banco desligar. Com --async o banco desligava no meio da
+    # subida, a revisão nova falhava e o tráfego ficava na antiga, com mínimo 1 e sem banco: um loop de reinício
+    # 24 h por dia, cobrado como CPU (~R$ 300 num mês no swell-homologacao).
+    if ! gcloud run services update "$servico" --project "$PROJETO" --region "$REGIAO" \
+        --min-instances="$alvo" --quiet >/dev/null; then
+      log "ERRO: a revisão nova de $servico (mínimo $alvo) não subiu"
+      return 1
+    fi
+    return 0
   fi
+  # Ligar: --async, senão o gcloud espera cada revisão nova ficar pronta (o Keycloak leva até 3 min para subir; a API,
+  # mais um), um serviço de cada vez. O banco já está ligado, então ela sobe sozinha.
+  gcloud run services update "$servico" --project "$PROJETO" --region "$REGIAO" \
+    --min-instances="$alvo" --async --quiet >/dev/null
 }
 
 acordar() {   # [opções extras do patch, ex.: --update-labels=acordado_ate=...]
@@ -109,8 +130,19 @@ acordar() {   # [opções extras do patch, ex.: --update-labels=acordado_ate=...
 }
 
 hibernar() {   # [verificar] — vindo do agendamento: desiste se alguém acordou o ambiente nesse meio-tempo
-  for s in ${SERVICOS//,/ }; do ajustar_min "$s" 0; done
-  esperar_operacoes_do_banco   # um "ligar" em andamento termina antes de olhar o estado
+  local s falhou=0
+  esperar_operacoes_do_banco   # um "ligar" em andamento termina antes de olhar o estado e de mexer nos serviços
+  for s in ${SERVICOS//,/ }; do ajustar_min "$s" 0 esperar || falhou=1; done
+  if (( falhou )); then
+    # Banco desligado + serviço preso numa revisão com mínimo > 0 = loop de reinício cobrado. Melhor deixar (ou pôr)
+    # o banco ligado: a revisão antiga fica de pé e a próxima execução (15 min) tenta zerar de novo.
+    if [[ "$(estado_banco)" != "ALWAYS" ]]; then
+      log "ligando o banco para os serviços conseguirem subir com mínimo 0 na próxima tentativa..."
+      mudar_banco ALWAYS
+    fi
+    log "ERRO: não consegui zerar as instâncias mínimas; o banco fica LIGADO e a próxima execução tenta de novo"
+    return 1
+  fi
   if [[ "$(estado_banco)" != "NEVER" ]]; then
     if [[ "${1:-}" == verificar ]]; then
       if (( AGORA < $(acordado_ate) )); then

@@ -127,11 +127,18 @@ case "$args" in
   "sql instances describe"*userLabels*) cat "$E/rotulo" ;;
   "sql instances describe"*activationPolicy*) cat "$E/banco" ;;
   "run services describe"*"--format=json"*) echo "{\"autoscaling.knative.dev/minScale\": \"$(cat "$E/min" 2>/dev/null || echo 0)\"}" ;;
+  "run services describe"*latestCreatedRevisionName*)
+    printf '%s\t%s\n' "$(cat "$E/criada" 2>/dev/null || echo rev0)" "$(cat "$E/pronta" 2>/dev/null || echo rev0)" ;;
   "run services describe"*) echo ok ;;
   "run services update"*)
-    # sem --async o gcloud real fica esperando a revisão nova subir (minutos no Keycloak)
-    if [[ "$args" != *"--async"* ]]; then echo "ERRO no teste: services update sem --async" >&2; exit 3; fi
-    if [[ "$args" =~ --min-instances=([0-9]+) ]]; then echo "${BASH_REMATCH[1]}" > "$E/min"; fi ;;
+    # cada mudança de mínimo cria uma revisão nova; o modelo do serviço muda mesmo se ela não subir
+    rev="rev$RANDOM"; echo "$rev" > "$E/criada"
+    if [[ "$args" =~ --min-instances=([0-9]+) ]]; then echo "${BASH_REMATCH[1]}" > "$E/min"; fi
+    # sem --async o gcloud espera a revisão subir, e a API não sobe com o banco desligado
+    if [[ "$args" != *"--async"* && "$(cat "$E/banco")" != ALWAYS ]]; then
+      echo "ERROR: The user-provided container failed the configured startup probe checks." >&2; exit 1
+    fi
+    echo "$rev" > "$E/pronta" ;;
 esac
 exit 0
 FALSO
@@ -172,6 +179,16 @@ if grep -q "segue sozinho" "$TMP/saida"; then ok "hibernar não fica esperando o
 else falha "hibernar esperou o banco desligar"; fi
 despertador acordar 2;  confere "acordar logo depois de hibernar (desligamento ainda em andamento)" "banco=ALWAYS min=1 rotulo=1795407200"
 despertador hibernar;   confere "hibernar no fim" "banco=NEVER min=0 rotulo="
+if grep -q -- "-> 0" "$TMP/saida"; then ok "hibernar zera o mínimo esperando a revisão subir (antes de desligar o banco)"
+else falha "hibernar não zerou o mínimo"; fi
+# preso: a revisão com mínimo 0 falhou ao subir (o banco desligou no meio), o tráfego ficou na antiga com mínimo 1 e
+# sem banco (loop de reinício cobrado o dia todo). O modelo do serviço já diz 0, e antes o despertador não via nada.
+echo revFalhou > "$TMP/estado/criada"; echo revAntiga > "$TMP/estado/pronta"
+if despertador verificar; then falha "verificar preso numa revisão que falhou terminou sem erro"
+else confere "revisão presa: liga o banco para destravar e avisa com erro" "banco=ALWAYS min=0 rotulo="; fi
+despertador verificar;  confere "na execução seguinte zera o mínimo e hiberna" "banco=NEVER min=0 rotulo="
+if [[ "$(cat "$TMP/estado/criada")" == "$(cat "$TMP/estado/pronta")" ]]; then ok "o tráfego saiu da revisão presa"
+else falha "continuou preso na revisão antiga"; fi
 if despertador acao-invalida; then falha "despertador aceitou ação inválida"; else ok "despertador recusa ação inválida"; fi
 
 echo
