@@ -1,0 +1,7 @@
+# Fora do contexto do build das telas e da landing (vm/front.Dockerfile): as dependências são instaladas DENTRO da imagem.
+# solutions-infra: cópia dos scripts que o CI/CD baixa dentro da pasta da app (vm/publicar.sh)
+node_modules
+dist
+.angular
+.git
+solutions-infra

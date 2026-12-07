@@ -15,18 +15,31 @@ fica nos outros repositórios:
 
 ## Ambientes
 
-Para cada produto, dois projetos GCP, com a mesma arquitetura e os mesmos scripts:
+Roots e Swell rodam juntos (um Postgres e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
 
-- **homologação**: testes, publicada a cada push na `main` da API/frontend, hibernada até alguém acordar
-  (≈ US$ 3–5/mês);
-- **produção**: publicada por tag de versão (`v1.2.3`).
+- **homologação**: `e2-micro` gratuita nos EUA, publicada a cada push na `main` (~US$ 3,6/mês, só o IP);
+- **produção**: `e2-medium` em São Paulo, publicada por tag de versão `v1.2.3`, com backup diário (~US$ 45/mês).
 
-Passo a passo, custos, fluxo de publicação e segurança: **[docs/deploy-gcp.md](docs/deploy-gcp.md)**.
+O GitHub Actions de cada repositório constrói a imagem e envia para a VM (`vm/publicar.sh`). Passo a passo, domínio,
+custos e backup: **[docs/deploy-vm.md](docs/deploy-vm.md)**.
+
+```bash
+bash vm/vm.sh homologacao criar && bash vm/vm.sh homologacao instalar   # 1ª vez, no Cloud Shell (idem producao)
+```
+
+Os scripts de Cloud Run em `gcp/` ([docs/deploy-gcp.md](docs/deploy-gcp.md)) ficaram fora de uso: a cobrança por
+uso, sem teto, foi o motivo da troca.
 
 ## Estrutura
 
 ```
-gcp/
+vm/                           ambientes em uso: VMs com docker compose (ver docs/deploy-vm.md)
+  homologacao.env, producao.env   configuração de cada VM (projeto, máquina, domínio, backup)
+  vm.sh                       comandos no Cloud Shell: criar, dns, instalar, status, voltar, backup...
+  publicar.sh                 roda no GitHub Actions: build da imagem, envio por SSH e subida
+  compose.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile
+  inicializar.sh, instalar.sh, atualizar.sh, backup.sh   rodam na VM
+gcp/                          Cloud Run (fora de uso)
   ambientes/<produto>-<ambiente>.env   configuração de cada projeto (swell|roots × homologacao|producao)
   ambiente.sh                 carrega produto e ambiente (obrigatórios; produção pede confirmação no terminal)
   setup.sh                    cria a infraestrutura de um produto num ambiente (seguro rodar de novo)
@@ -43,6 +56,7 @@ keycloak/
   realm-praia.json            realm do Swell (sem usuários de teste)
   realm-roots.json            realm da Roots (sem usuários de teste)
 docs/
+  deploy-vm.md
   deploy-gcp.md
 ```
 

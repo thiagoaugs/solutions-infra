@@ -1,0 +1,159 @@
+# Roots e Swell numa VM só (docker compose), igual na homologação e na produção. Roda em
+# /opt/solutions/solutions-infra/vm. Na produção, vm/compose.producao.yml entra por cima (COMPOSE_FILE no .env).
+# A VM NÃO constrói nada: as imagens solutions/* chegam prontas do GitHub Actions de cada repositório (vm/publicar.sh,
+# via SSH). Enquanto a imagem de um serviço não chegou, ele simplesmente não sobe (vm/atualizar.sh).
+# Variáveis ${...}: arquivo .env desta pasta (senhas geradas na VM pelo instalar.sh, nunca no git; endereços e
+# ambiente preenchidos pelo atualizar.sh a partir dos metadados da VM, que o vm.sh criar grava).
+#
+# Compartilhados pelas duas apps: UM Postgres (bancos roots, praia e keycloak) e UM Keycloak (realms roots e praia).
+#   https://HOST_ROOTS   telas da Roots  (/api → roots-api)
+#   https://HOST_SWELL   telas do Swell  (/api → swell-api)
+#   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
+# Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-micro) são tetos, não reserva
+# (~1,5-2x o medido): um vazamento num contêiner não derruba a VM inteira (1 GB + 2 GB de troca).
+# pull_policy never: as imagens solutions/* são só locais (nunca buscar um homônimo no Docker Hub).
+name: solutions
+
+# Memória enxuta das APIs: substitui o JAVA_TOOL_OPTIONS do Dockerfile de cada API (MaxRAMPercentage=75), mantendo
+# o fuso. Heap até 112 MB, metaspace e code cache limitados. Medido (dez/2026): ~250 MB por API, contra ~265 MB sem
+# limite (o grosso é metaspace e código do Spring, não heap). Conjunto inteiro: ~910 MB parado e sob carga leve.
+x-java-api: &java-api "-Xms16m -Xmx112m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=32m -XX:CICompilerCount=1 -XX:MaxDirectMemorySize=32m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -Duser.timezone=America/Sao_Paulo"
+
+x-sempre: &sempre
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  caddy:
+    <<: *sempre
+    image: caddy:2.8-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      HOST_ROOTS: ${HOST_ROOTS:?rode vm/instalar.sh}
+      HOST_SWELL: ${HOST_SWELL:?rode vm/instalar.sh}
+      HOST_AUTH: ${HOST_AUTH:?rode vm/instalar.sh}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-dados:/data
+    networks:
+      default:
+        # As APIs falam com o Keycloak pelo endereço público (o mesmo que vai no token), mas sem sair da VM
+        aliases: ["${HOST_AUTH}"]
+    mem_limit: 128m
+
+  postgres:
+    <<: *sempre
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${PG_SENHA}
+      ROOTS_OWNER_SENHA: ${ROOTS_OWNER_SENHA}
+      SWELL_OWNER_SENHA: ${SWELL_OWNER_SENHA}
+      KC_DB_SENHA: ${KC_DB_SENHA}
+    volumes:
+      - postgres-dados:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    # banco pequeno: poucas conexões e pouca memória bastam para testes
+    command: ["postgres", "-c", "max_connections=40", "-c", "shared_buffers=32MB"]
+    mem_limit: 256m
+
+  keycloak:
+    <<: *sempre
+    image: solutions/keycloak   # vm/keycloak.Dockerfile, publicado pelo workflow vm.yml deste repositório
+    pull_policy: never
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_SENHA}
+      KC_DB_POOL_MAX_SIZE: "10"
+      KC_HOSTNAME: https://${HOST_AUTH}
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_SENHA}
+      # Memória enxuta: heap até 224 MB, GC serial, sem o compilador C2. Medido: ~270 MB, contra ~590 MB com o padrão.
+      # Substitui o JAVA_OPTS padrão do kc.sh (que reserva 70% da memória do contêiner para o heap).
+      JAVA_OPTS: >-
+        -Xms32m -Xmx224m -XX:MetaspaceSize=64m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=48m -XX:CICompilerCount=1
+        -XX:MaxDirectMemorySize=64m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError
+        -Dfile.encoding=UTF-8 -Djava.security.egd=file:/dev/urandom
+      # realm roots (keycloak/realm-roots.json)
+      ROOTS_REALM_URL_PUBLICA: https://${HOST_ROOTS}
+      ROOTS_REALM_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ROOTS_REALM_API_CLIENT_SECRET: ${ROOTS_KC_API_SECRET}
+      ROOTS_REALM_ADMIN_SENHA_INICIAL: ${ROOTS_ADMIN_SENHA_INICIAL}
+      # realm praia (keycloak/realm-praia.json)
+      SWELL_REALM_URL_PUBLICA: https://${HOST_SWELL}
+      SWELL_REALM_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      SWELL_REALM_API_CLIENT_SECRET: ${SWELL_KC_API_SECRET}
+      SWELL_REALM_ADMIN_SENHA_INICIAL: ${SWELL_ADMIN_SENHA_INICIAL}
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 512m
+
+  # ------------------------------------------------------------------ Roots
+  roots-api:
+    <<: *sempre
+    image: solutions/roots-api
+    pull_policy: never
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/roots
+      DB_APP_USER: roots_app
+      DB_APP_PASSWORD: ${ROOTS_APP_SENHA}
+      DB_OWNER_USER: roots_owner
+      DB_OWNER_PASSWORD: ${ROOTS_OWNER_SENHA}
+      # homologacao | producao (as telas mostram uma faixa fora da produção)
+      ROOTS_AMBIENTE: ${AMBIENTE:?rode vm/instalar.sh}
+      DADOS_EXEMPLO: ${DADOS_EXEMPLO:-false}
+      KEYCLOAK_URL: https://${HOST_AUTH}
+      KEYCLOAK_REALM: roots
+      KEYCLOAK_ADMIN_SECRET: ${ROOTS_KC_API_SECRET}
+      JAVA_TOOL_OPTIONS: *java-api
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 384m
+
+  roots-front:
+    <<: *sempre
+    image: solutions/roots-front   # vm/front.Dockerfile
+    pull_policy: never
+    mem_limit: 64m
+
+  # ------------------------------------------------------------------ Swell (dentro da aplicação: "praia")
+  swell-api:
+    <<: *sempre
+    image: solutions/swell-api
+    pull_policy: never
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/praia
+      DB_APP_USER: praia_app
+      DB_APP_PASSWORD: ${SWELL_APP_SENHA}
+      DB_OWNER_USER: praia_owner
+      DB_OWNER_PASSWORD: ${SWELL_OWNER_SENHA}
+      # endereço do app (vai nos QR Codes): a raiz do domínio é a landing
+      PRAIA_URL_PUBLICA: https://${HOST_SWELL}/app
+      PRAIA_AMBIENTE: ${AMBIENTE:?rode vm/instalar.sh}
+      DADOS_EXEMPLO: ${DADOS_EXEMPLO:-false}
+      KEYCLOAK_URL: https://${HOST_AUTH}
+      KEYCLOAK_REALM: praia
+      KEYCLOAK_ADMIN_SECRET: ${SWELL_KC_API_SECRET}
+      JAVA_TOOL_OPTIONS: *java-api
+      # push do app Android (Firebase Cloud Messaging): ligado só com FIREBASE_PROJETO no <ambiente>.env (a credencial
+      # vem da conta de serviço da VM, pelo servidor de metadados). O Web Push (VAPID) funciona sempre.
+      PUSH_HABILITADO: ${PUSH_HABILITADO:-false}
+      PUSH_PROJETO_FIREBASE: ${FIREBASE_PROJETO:-}
+      WEBPUSH_CHAVE_PUBLICA: ${WEBPUSH_CHAVE_PUBLICA}
+      WEBPUSH_CHAVE_PRIVADA: ${WEBPUSH_CHAVE_PRIVADA}
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 384m
+
+  swell-front:
+    <<: *sempre
+    image: solutions/swell-front   # vm/front.Dockerfile
+    pull_policy: never
+    mem_limit: 64m
+
+volumes:
+  caddy-dados:
+  postgres-dados:

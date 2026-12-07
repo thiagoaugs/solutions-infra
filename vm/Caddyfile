@@ -1,0 +1,28 @@
+# Entrada única da VM: HTTPS automático (Let's Encrypt) e roteamento por endereço.
+# Em cada produto, /api/ vai para a API e o resto para o contêiner do front (landing na raiz, app em /app/).
+# HOST_ROOTS, HOST_SWELL e HOST_AUTH vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+
+{$HOST_ROOTS} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy roots-api:8080
+	}
+	handle {
+		reverse_proxy roots-front:80
+	}
+}
+
+{$HOST_SWELL} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy swell-api:8080
+	}
+	handle {
+		reverse_proxy swell-front:80
+	}
+}
+
+# Keycloak único (realms roots e praia)
+{$HOST_AUTH} {
+	reverse_proxy keycloak:8080
+}

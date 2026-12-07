@@ -1,0 +1,38 @@
+# Landing + telas Angular de um produto (Roots ou Swell): landing na raiz do domínio, app em /app/.
+# Contexto = pasta do repositório do frontend: a landing é a pasta landing/ (HTML estático, sem build).
+# O /api é encaminhado pelo Caddy principal (vm/Caddyfile) direto para a API, antes de chegar aqui.
+
+FROM node:24-alpine AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+# --base-href /app/: o app gera os links, o service worker e o manifest a partir de /app/
+RUN npx ng build --base-href /app/ \
+ && mkdir -p /site/app \
+ && cp -r landing/. /site/ \
+ && rm -f /site/README.md \
+ && cp -r dist/*/browser/. /site/app/
+
+FROM caddy:2.8-alpine
+COPY --from=build /site /srv
+# /app/...: SPA (rota desconhecida volta para o index.html do app; pastas como /app/surf/ usam o index.html delas). index/manifest/service worker sem cache; arquivos
+# com hash, cache longo. Resto: landing (página inexistente volta para a página inicial dela).
+RUN printf '%s\n' \
+  ':80 {' \
+  '  root * /srv' \
+  '  encode gzip' \
+  '  redir /app /app/ 308' \
+  '  @semcache path / /index.html /script.js /style.css /app/ /app/index.html /app/manifest.webmanifest /app/ngsw-worker.js /app/ngsw.json /app/safety-worker.js /app/worker-basic.min.js' \
+  '  header @semcache Cache-Control "no-cache"' \
+  '  @hash path_regexp \-[A-Z0-9]{8,}\.(js|css)$' \
+  '  header @hash Cache-Control "public, max-age=31536000, immutable"' \
+  '  handle /app/* {' \
+  '    try_files {path} {path}/index.html /app/index.html' \
+  '    file_server' \
+  '  }' \
+  '  handle {' \
+  '    try_files {path} {path}.html {path}/index.html /index.html' \
+  '    file_server' \
+  '  }' \
+  '}' > /etc/caddy/Caddyfile
