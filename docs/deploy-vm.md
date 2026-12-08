@@ -77,7 +77,7 @@ tag v1.2.3    → testes → build da imagem no runner → envio por SSH → VM 
 | Repositório | Publica | Workflow |
 |---|---|---|
 | `solutions-roots-api` / `solutions-praia-api` | `roots-api` / `swell-api` | `ci-cd.yml` |
-| `solutions-roots-frontend` / `solutions-praia-frontend-` | `roots-front` / `swell-front` | `ci-cd.yml` |
+| `solutions-roots-frontend` / `solutions-praia-frontend` | `roots-front` / `swell-front` | `ci-cd.yml` |
 | `solutions-infra` | `keycloak` + configuração (`compose.yml`, `Caddyfile`...) | `vm.yml` |
 
 A produção usa a configuração da **última tag `v*` do solutions-infra** (a homologação, a da `main`): uma mudança
