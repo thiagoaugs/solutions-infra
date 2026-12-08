@@ -7,7 +7,7 @@
   "supportedLocales": ["pt-BR"],
   "defaultLocale": "pt-BR",
   "loginWithEmailAllowed": true,
-  "resetPasswordAllowed": true,
+  "resetPasswordAllowed": false,
   "rememberMe": true,
   "bruteForceProtected": true,
   "failureFactor": 5,
