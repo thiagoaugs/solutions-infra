@@ -7,7 +7,7 @@ se uma app cair ou entrar em loop, ela só reinicia dentro da VM e a conta não 
 | | Homologação | Produção |
 |---|---|---|
 | Configuração | `vm/homologacao.env` | `vm/producao.env` |
-| Projeto GCP | `solutions-testes` | `solutions-producao` |
+| Projeto GCP | `solutions-homologacao` | `solutions-producao` |
 | VM | `e2-micro` (1 GB + 2 GB de troca), **Free Tier** | `e2-medium` (4 GB + 2 GB de troca) |
 | Região | `us-east1` (EUA; o Free Tier só existe lá) | `southamerica-east1` (São Paulo) |
 | Disco | 30 GB padrão (Free Tier) | 20 GB balanceado (SSD) |
@@ -94,7 +94,7 @@ Arquivos em `vm/`: `homologacao.env` e `producao.env` (configuração), `vm.sh` 
 
 ## Primeira vez (para cada ambiente)
 
-1. **Projeto**: crie no console o projeto (`solutions-testes` / `solutions-producao`, ou mude `PROJETO` no `.env`)
+1. **Projeto**: crie no console o projeto (`solutions-homologacao` / `solutions-producao`, ou mude `PROJETO` no `.env`)
    e vincule à conta de faturamento. Nada mais nele.
 2. **Domínio**: preencha `DOMINIO` no `.env` do ambiente (e, na produção, `FIREBASE_PROJETO` se for usar o push do
    app Android) e faça commit.
