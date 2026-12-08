@@ -45,20 +45,34 @@ definir HOST_SWELL "$HOST_SWELL"
 definir HOST_AUTH "$HOST_AUTH"
 definir FIREBASE_PROJETO "$FIREBASE"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
+# Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
+DB_EXTERNO=$(meta attributes/solutions-db-host)
+if [[ -n "$DB_EXTERNO" ]]; then
+  definir DB_HOST "$DB_EXTERNO"
+  definir DB_PARAMS "?sslmode=require"
+  ARQUIVOS=compose.yml
+else
+  definir DB_HOST postgres
+  definir DB_PARAMS ""
+  ARQUIVOS=compose.yml:compose.postgres.yml
+fi
 if [[ "$AMBIENTE" == producao ]]; then
+  [[ -n "$DB_EXTERNO" ]] || { echo "Produção sem Cloud SQL nos metadados (solutions-db-host): rode no Cloud Shell
+  bash vm/vm.sh producao criar   (cria o Cloud SQL e grava o IP dele na VM) e depois  bash vm/vm.sh producao instalar" >&2; exit 1; }
   definir DADOS_EXEMPLO false
-  definir COMPOSE_FILE compose.yml:compose.producao.yml
+  ARQUIVOS+=:compose.producao.yml
 else
   definir DADOS_EXEMPLO true
-  definir COMPOSE_FILE compose.yml
 fi
+definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
 # Serviços das apps só sobem se a imagem já foi publicada (senão o compose tentaria baixá-la e falharia)
 APPS=(keycloak roots-api roots-front swell-api swell-front)
 PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
-SUBIR=(caddy postgres)
+SUBIR=(caddy)
+[[ -n "$DB_EXTERNO" ]] || SUBIR+=(postgres)
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
   else echo "    (sem imagem solutions/$s ainda: publique pelo GitHub Actions)"; fi

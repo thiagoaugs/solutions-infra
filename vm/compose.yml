@@ -1,15 +1,18 @@
 # Roots e Swell numa VM só (docker compose), igual na homologação e na produção. Roda em
-# /opt/solutions/solutions-infra/vm. Na produção, vm/compose.producao.yml entra por cima (COMPOSE_FILE no .env).
+# /opt/solutions/solutions-infra/vm. O atualizar.sh escolhe os arquivos (COMPOSE_FILE no .env):
+#   homologação: compose.yml + compose.postgres.yml   (PostgreSQL num contêiner da VM)
+#   produção:    compose.yml + compose.producao.yml   (Cloud SQL, IP privado na rede da VM: DB_HOST no .env)
 # A VM NÃO constrói nada: as imagens solutions/* chegam prontas do GitHub Actions de cada repositório (vm/publicar.sh,
 # via SSH). Enquanto a imagem de um serviço não chegou, ele simplesmente não sobe (vm/atualizar.sh).
 # Variáveis ${...}: arquivo .env desta pasta (senhas geradas na VM pelo instalar.sh, nunca no git; endereços e
 # ambiente preenchidos pelo atualizar.sh a partir dos metadados da VM, que o vm.sh criar grava).
 #
-# Compartilhados pelas duas apps: UM Postgres (bancos roots, praia e keycloak) e UM Keycloak (realms roots e praia).
+# Compartilhados pelas duas apps: UM PostgreSQL (bancos roots, praia e keycloak) e UM Keycloak (realms roots e praia).
+# Endereço do banco: ${DB_HOST} (postgres = o contêiner) e ${DB_PARAMS} (?sslmode=require no Cloud SQL).
 #   https://HOST_ROOTS   telas da Roots  (/api → roots-api)
 #   https://HOST_SWELL   telas do Swell  (/api → swell-api)
 #   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
-# Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-micro) são tetos, não reserva
+# Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-small) são tetos, não reserva
 # (~1,5-2x o medido): um vazamento num contêiner não derruba a VM inteira (1 GB + 2 GB de troca).
 # pull_policy never: as imagens solutions/* são só locais (nunca buscar um homônimo no Docker Hub).
 name: solutions
@@ -43,31 +46,12 @@ services:
         aliases: ["${HOST_AUTH}"]
     mem_limit: 128m
 
-  postgres:
-    <<: *sempre
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_PASSWORD: ${PG_SENHA}
-      ROOTS_OWNER_SENHA: ${ROOTS_OWNER_SENHA}
-      SWELL_OWNER_SENHA: ${SWELL_OWNER_SENHA}
-      KC_DB_SENHA: ${KC_DB_SENHA}
-    volumes:
-      - postgres-dados:/var/lib/postgresql/data
-      - ./postgres-init:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      retries: 20
-    # banco pequeno: poucas conexões e pouca memória bastam para testes
-    command: ["postgres", "-c", "max_connections=40", "-c", "shared_buffers=32MB"]
-    mem_limit: 256m
-
   keycloak:
     <<: *sempre
     image: solutions/keycloak   # vm/keycloak.Dockerfile, publicado pelo workflow vm.yml deste repositório
     pull_policy: never
     environment:
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/keycloak${DB_PARAMS:-}
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KC_DB_SENHA}
       KC_DB_POOL_MAX_SIZE: "10"
@@ -90,7 +74,6 @@ services:
       SWELL_REALM_ADMIN_EMAIL: ${ADMIN_EMAIL}
       SWELL_REALM_API_CLIENT_SECRET: ${SWELL_KC_API_SECRET}
       SWELL_REALM_ADMIN_SENHA_INICIAL: ${SWELL_ADMIN_SENHA_INICIAL}
-    depends_on: { postgres: { condition: service_healthy } }
     mem_limit: 512m
 
   # ------------------------------------------------------------------ Roots
@@ -99,7 +82,7 @@ services:
     image: solutions/roots-api
     pull_policy: never
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/roots
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/roots${DB_PARAMS:-}
       DB_APP_USER: roots_app
       DB_APP_PASSWORD: ${ROOTS_APP_SENHA}
       DB_OWNER_USER: roots_owner
@@ -111,7 +94,6 @@ services:
       KEYCLOAK_REALM: roots
       KEYCLOAK_ADMIN_SECRET: ${ROOTS_KC_API_SECRET}
       JAVA_TOOL_OPTIONS: *java-api
-    depends_on: { postgres: { condition: service_healthy } }
     mem_limit: 384m
 
   roots-front:
@@ -126,7 +108,7 @@ services:
     image: solutions/swell-api
     pull_policy: never
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/praia
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/praia${DB_PARAMS:-}
       DB_APP_USER: praia_app
       DB_APP_PASSWORD: ${SWELL_APP_SENHA}
       DB_OWNER_USER: praia_owner
@@ -145,7 +127,6 @@ services:
       PUSH_PROJETO_FIREBASE: ${FIREBASE_PROJETO:-}
       WEBPUSH_CHAVE_PUBLICA: ${WEBPUSH_CHAVE_PUBLICA}
       WEBPUSH_CHAVE_PRIVADA: ${WEBPUSH_CHAVE_PRIVADA}
-    depends_on: { postgres: { condition: service_healthy } }
     mem_limit: 384m
 
   swell-front:
@@ -156,4 +137,3 @@ services:
 
 volumes:
   caddy-dados:
-  postgres-dados:

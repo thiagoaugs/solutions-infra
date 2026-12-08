@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Preparação NA VM (uma vez; seguro rodar de novo). Chamado pelo "bash vm/vm.sh <ambiente> instalar".
 #   1. pede o e-mail do administrador e gera vm/.env com senhas aleatórias (fica só na VM, nunca no git);
-#   2. sobe o que já existe (Caddy e Postgres; as apps sobem quando o GitHub Actions publicar as imagens delas).
+#   2. sobe o que já existe (Caddy, e o Postgres na homologação; as apps sobem quando o GitHub Actions publicar as
+#      imagens delas). Na produção (Cloud SQL), o vm.sh cria bancos e usuários em seguida (vm/bancos.sh).
 # Nenhum código das apps vem para a VM: as imagens chegam prontas (vm/publicar.sh), então não há token do GitHub aqui.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Rode como root: sudo bash $0" >&2; exit 1; }

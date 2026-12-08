@@ -1,0 +1,36 @@
+# HOMOLOGAÇÃO: PostgreSQL num contêiner da própria VM, por cima do compose.yml (o atualizar.sh põe
+# COMPOSE_FILE=compose.yml:compose.postgres.yml no .env quando a VM não tem Cloud SQL). Na produção o banco é o
+# Cloud SQL (vm/producao.env) e este arquivo não entra.
+# Bancos e usuários: postgres-init/01-bancos.sh, só na 1ª criação do volume.
+services:
+  postgres:
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "3" }
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${PG_SENHA}
+      ROOTS_OWNER_SENHA: ${ROOTS_OWNER_SENHA}
+      SWELL_OWNER_SENHA: ${SWELL_OWNER_SENHA}
+      KC_DB_SENHA: ${KC_DB_SENHA}
+    volumes:
+      - postgres-dados:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    # banco pequeno: poucas conexões e pouca memória bastam para testes
+    command: ["postgres", "-c", "max_connections=40", "-c", "shared_buffers=32MB"]
+    mem_limit: 256m
+
+  keycloak:
+    depends_on: { postgres: { condition: service_healthy } }
+  roots-api:
+    depends_on: { postgres: { condition: service_healthy } }
+  swell-api:
+    depends_on: { postgres: { condition: service_healthy } }
+
+volumes:
+  postgres-dados:

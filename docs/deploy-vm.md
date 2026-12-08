@@ -8,14 +8,15 @@ se uma app cair ou entrar em loop, ela só reinicia dentro da VM e a conta não 
 |---|---|---|
 | Configuração | `vm/homologacao.env` | `vm/producao.env` |
 | Projeto GCP | `solutions-homologacao` | `solutions-producao` |
-| VM | `e2-micro` (1 GB + 2 GB de troca), **Free Tier** | `e2-medium` (4 GB + 2 GB de troca) |
-| Região | `us-east1` (EUA; o Free Tier só existe lá) | `southamerica-east1` (São Paulo) |
+| VM | `e2-small` (2 GB + 2 GB de troca) | `e2-medium` (4 GB + 2 GB de troca) |
+| Região | `us-east1` (EUA; o disco fica no Free Tier) | `southamerica-east1` (São Paulo) |
 | Disco | 30 GB padrão (Free Tier) | 20 GB balanceado (SSD) |
-| Backup | — (dados de teste) | dump diário do banco + snapshot diário do disco (14 dias) |
+| Banco | PostgreSQL num contêiner da VM | **Cloud SQL** `solutions-producao-db` (PostgreSQL 16, `db-g1-small`, IP privado) |
+| Backup | — (dados de teste) | Cloud SQL: backup diário (14 dias) + recuperação até um instante (7 dias); snapshot diário do disco da VM (14 dias) |
 | Publicação | push na `main` | tag de versão `v1.2.3` |
 | Endereços | `roots.hml.DOMINIO`, `swell.hml.DOMINIO`, `auth.hml.DOMINIO` | `roots.DOMINIO`, `swell.DOMINIO`, `auth.DOMINIO` |
 | Em cada produto | landing em `/`, app em `/app/`, API em `/api/` | idem |
-| Custo/mês (aprox.) | **~US$ 3,6** (só o IP) | **~US$ 45** (VM ~37, disco ~3, snapshots ~1, IP ~3,6) |
+| Custo/mês (aprox.) | **~US$ 16** (VM ~12, IP ~3,6) | **~US$ 75-80** (VM ~37, disco ~3, snapshots ~1, IP ~3,6, Cloud SQL ~30-35) |
 
 Preços aproximados: confira na [calculadora](https://cloud.google.com/products/calculator). O GCP não tem teto de
 gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas, com alertas em 50%, 90% e 100%.
@@ -25,21 +26,36 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | Contêiner | O quê |
 |---|---|
 | `caddy` | entrada única, HTTPS automático (Let's Encrypt), roteia por endereço |
-| `postgres` | PostgreSQL 16 com os bancos `roots`, `praia` e `keycloak` |
+| `postgres` | **só na homologação**: PostgreSQL 16 com os bancos `roots`, `praia` e `keycloak` (`vm/compose.postgres.yml`). Na produção esses bancos ficam no Cloud SQL |
 | `keycloak` | Keycloak único com os realms `roots` e `praia` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
 | `roots-api`, `swell-api` | APIs Java (Dockerfile de cada repositório) |
 | `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
 
-O mesmo `vm/compose.yml` serve os dois ambientes. Na produção, `vm/compose.producao.yml` entra por cima: mais
-memória, Java com o compilador completo, banco com mais cache. A homologação foi medida em ~910 MB no total
-(Keycloak ~270 MB, cada API ~250 MB, Postgres ~75 MB): parte fica na troca, então o 1º acesso depois de um tempo
-parado é lento. Para testes, é suficiente.
+O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
+que entra por cima: na homologação, `vm/compose.postgres.yml` (o contêiner `postgres`); na produção,
+`vm/compose.producao.yml` (mais memória, Java com o compilador completo) e o banco no Cloud SQL. A homologação foi medida em ~910 MB no total
+(Keycloak ~270 MB, cada API ~250 MB, Postgres ~75 MB). Na `e2-micro` do Free Tier (1 GB) parte ficava na troca e
+tudo ficava lento (27 s no 1º login, estourando o prazo das telas); a `e2-small` (2 GB) cabe com folga.
 
 Os dois arquivos de realm usam as mesmas variáveis (`${REALM_URL_PUBLICA}`...). O `vm/keycloak.Dockerfile` troca
 para `${ROOTS_REALM_...}` e `${SWELL_REALM_...}`, e o `compose.yml` preenche cada uma com o valor do seu produto.
 
 Como a VM sabe quem ela é: o `vm.sh criar` grava nos **metadados da VM** o ambiente, os endereços, o projeto
-Firebase e se tem backup. O `atualizar.sh` lê esses metadados a cada execução e ajusta o `vm/.env` da VM.
+Firebase, se tem backup e o IP privado do Cloud SQL (`solutions-db-host`, vazio na homologação). O `atualizar.sh` lê
+esses metadados a cada execução e ajusta o `vm/.env` da VM.
+
+### Banco da produção (Cloud SQL)
+
+Uma instância `CLOUDSQL_INSTANCIA` (`vm/producao.env`) no **mesmo projeto e região da VM**, só com **IP privado** na
+rede `default` (acesso a serviços privados do Google, por peering). A VM conecta direto, com SSL
+(`?sslmode=require`), sem IP público nem Cloud SQL Auth Proxy. Ela tem os mesmos bancos e usuários da homologação
+(`roots`/`roots_owner`, `praia`/`praia_owner`, `keycloak`/`keycloak`), criados pelo mesmo `postgres-init/01-bancos.sh`,
+que o `vm/bancos.sh` roda num contêiner avulso. As senhas continuam só no `vm/.env` da VM. O `vm.sh producao instalar`
+troca a senha do usuário `postgres` do Cloud SQL pela `PG_SENHA` desse arquivo.
+
+`max_connections=100`: Keycloak (20) + cada API (10, Hikari) + Flyway. Com proteção contra exclusão: nem o
+`vm.sh apagar` apaga o banco. Tamanho maior: mude `CLOUDSQL_TIER` e rode
+`gcloud sql instances patch solutions-producao-db --tier=<novo> --project solutions-producao` (reinicia o banco).
 
 ## Domínio (DNS)
 
@@ -88,9 +104,10 @@ assumem a conta `vm-deployer` do ambiente, que só consegue ver a VM e entrar ne
 Pull requests rodam só os testes.
 
 Arquivos em `vm/`: `homologacao.env` e `producao.env` (configuração), `vm.sh` (comandos no Cloud Shell),
-`publicar.sh` (roda no GitHub Actions), `compose.yml` e `compose.producao.yml`, `Caddyfile`, `keycloak.Dockerfile`,
-`front.Dockerfile`, `inicializar.sh` (roda a cada boot: Docker, atualizações de segurança, troca, timer de backup),
-`instalar.sh`, `atualizar.sh` e `backup.sh` (rodam na VM), `postgres-init/` (bancos e usuários na 1ª subida).
+`publicar.sh` (roda no GitHub Actions), `compose.yml`, `compose.postgres.yml` e `compose.producao.yml`, `Caddyfile`,
+`keycloak.Dockerfile`, `front.Dockerfile`, `inicializar.sh` (roda a cada boot: Docker, atualizações de segurança,
+troca, timer de backup), `instalar.sh`, `atualizar.sh`, `bancos.sh` e `backup.sh` (rodam na VM), `postgres-init/`
+(bancos e usuários: na 1ª subida do contêiner, ou no Cloud SQL pelo `bancos.sh`).
 
 ## Primeira vez (para cada ambiente)
 
@@ -106,7 +123,8 @@ Arquivos em `vm/`: `homologacao.env` e `producao.env` (configuração), `vm.sh` 
    bash vm/vm.sh homologacao instalar   # pede o e-mail do admin, gera as senhas e sobe Caddy e Postgres
    ```
 
-   (o mesmo com `producao`).
+   (o mesmo com `producao`; lá o `criar` também cria o Cloud SQL, o que leva ~10 min, e o `instalar` cria os
+   bancos e usuários nele).
 4. **DNS**: crie os registros A que o `criar` mostrou, no painel do DNS do domínio (ver "Domínio (DNS)").
 5. **Variáveis no GitHub**, em cada um dos 5 repositórios (Settings → Secrets and variables → Actions → Variables):
    `VM_WIF_PROVIDER_HOMOLOGACAO`, `VM_DEPLOYER_SA_HOMOLOGACAO`, `VM_WIF_PROVIDER_PRODUCAO`, `VM_DEPLOYER_SA_PRODUCAO`
@@ -132,30 +150,53 @@ Push na `main` e tags publicam sozinhos. No Cloud Shell:
 bash vm/vm.sh producao status                  # VM, contêineres, versões guardadas, memória e endereços
 bash vm/vm.sh producao logs swell-api
 bash vm/vm.sh producao voltar roots-api v1.2.2 # volta uma app para uma versão anterior (guarda as 3 últimas)
-bash vm/vm.sh producao backup                  # cópia do banco agora
+bash vm/vm.sh producao backup                  # backup do Cloud SQL agora
 bash vm/vm.sh producao atualizar               # reaplica configuração e imagens que já estão na VM
 bash vm/vm.sh producao ssh
 ```
 
 Senhas e chaves ficam só em `vm/.env` **na VM** (gerado pelo `instalar.sh`). Apagar esse arquivo = perder o acesso
-aos bancos.
+aos bancos (na produção, dá para trocar as senhas no Cloud SQL pelo console e regravar o `.env`).
 
 ## Backup e restauração (produção)
 
-- **Dump diário** do banco às 2h30 (`vm/backup.sh`, em `/opt/solutions/backups`, 7 dias na VM).
-- **Snapshot diário** do disco inteiro às 3h, guardado por 14 dias (`SNAPSHOT_DIAS`), fora da VM. Ele leva os dumps
-  junto. Mesmo se a VM for apagada, os snapshots ficam.
+- **Cloud SQL**: backup automático diário às 2h30 (Brasília), guardado por 14 dias (`CLOUDSQL_BACKUP_DIAS`), e
+  recuperação até um instante qualquer dos últimos 7 dias. Fica fora da VM.
+- **Snapshot diário** do disco da VM às 3h, guardado por 14 dias (`SNAPSHOT_DIAS`): configuração, `vm/.env` (senhas),
+  certificados e imagens. Mesmo se a VM for apagada, os snapshots ficam.
 
-Restaurar um dump: `gunzip -c /opt/solutions/backups/bancos-AAAA-MM-DD_HHMM.sql.gz | sudo docker compose exec -T
-postgres psql -U postgres` (na pasta `vm`). Perdeu a VM: crie um disco a partir do snapshot (console → Compute
-Engine → Snapshots) e uma VM nova com ele.
+Restaurar o banco: console → SQL → `solutions-producao-db` → Backups → Restaurar (sobrescreve a instância), ou
+`gcloud sql backups restore <id> --restore-instance=solutions-producao-db --project solutions-producao`. Para voltar
+a um instante (PITR), o Cloud SQL cria uma instância nova (clone): aponte a VM para ela (`CLOUDSQL_INSTANCIA` e
+`vm.sh producao configurar`). Perdeu a VM: crie um disco a partir do snapshot (console → Compute Engine →
+Snapshots) e uma VM nova com ele; o banco não é afetado.
+
+### Produção que já rodava com o PostgreSQL no contêiner
+
+Se a VM de produção já tem dados no contêiner `postgres`, migre **antes** de publicar uma tag do solutions-infra
+com esta mudança (a VM só pega a configuração nova com a tag):
+
+```bash
+bash vm/vm.sh producao criar      # cria o Cloud SQL e grava o IP dele na VM (a VM continua no contêiner)
+bash vm/vm.sh producao ssh
+#   na VM, em /opt/solutions/solutions-infra/vm: para as apps e copia os 3 bancos
+sudo docker compose stop keycloak roots-api swell-api
+sudo docker compose exec -T postgres pg_dumpall -U postgres --roles-only | grep -v -E '^(CREATE|ALTER) ROLE postgres' > /tmp/papeis.sql
+for b in roots praia keycloak; do sudo docker compose exec -T postgres pg_dump -U postgres -Fc "$b" > /tmp/$b.dump; done
+```
+
+Depois publique a tag do solutions-infra e rode `bash vm/vm.sh producao instalar` (cria bancos e usuários vazios no
+Cloud SQL). Restaure com `pg_restore --clean --if-exists --no-owner --role=<app>_owner -d <banco>` num contêiner
+`postgres:16-alpine` apontado para o IP do Cloud SQL (o usuário `roots_app`/`praia_app` é recriado pela API na
+subida). Confira as apps e só então apague o volume antigo: `sudo docker volume rm solutions_postgres-dados`.
 
 Limites de uma VM só: deploy de uma API deixa ela fora do ar por ~30 s; se a VM cair, tudo cai junto até ela voltar
 (o Compute Engine reinicia sozinho em falha de hardware). Atualizações de segurança do sistema são automáticas.
 
 ## Desligar de vez
 
-`bash vm/vm.sh <ambiente> apagar` apaga VM (com os bancos), IP e firewall. Os snapshots ficam (apague no console).
+`bash vm/vm.sh <ambiente> apagar` apaga VM, IP e firewall (na homologação, o banco vai junto). Os snapshots e o
+Cloud SQL da produção ficam: o banco tem proteção contra exclusão (tire no console e apague, se for o caso).
 
 ## Cloud Run (antigo)
 

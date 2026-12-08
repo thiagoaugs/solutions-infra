@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # VMs da Roots + Swell (docker compose). Rode no Cloud Shell (já tem o gcloud). <ambiente> = homologacao | producao
-#   bash vm/vm.sh <ambiente> criar                 IP fixo, firewall, VM, backups e acesso do GitHub Actions (uma vez)
+#   bash vm/vm.sh <ambiente> criar                 IP fixo, firewall, Cloud SQL (produção), VM, backups e acesso do GitHub
 #   bash vm/vm.sh <ambiente> dns                   registros a criar no DNS do domínio
-#   bash vm/vm.sh <ambiente> instalar              gera as senhas na VM e sobe a base (uma vez; pede o e-mail do admin)
+#   bash vm/vm.sh <ambiente> instalar              gera as senhas na VM, prepara os bancos e sobe a base (pede o e-mail)
 #   bash vm/vm.sh <ambiente> configurar            grava na VM o que mudou no <ambiente>.env (domínio, Firebase) e aplica
 #   bash vm/vm.sh <ambiente> github                (re)cria o acesso do GitHub Actions e mostra as variáveis
 #   bash vm/vm.sh <ambiente> atualizar [serviço..] reaplica configuração e imagens que já estão na VM (não constrói)
 #   bash vm/vm.sh <ambiente> voltar <serviço> <v>  volta um serviço para uma versão anterior (ex.: roots-api v1.2.2)
-#   bash vm/vm.sh <ambiente> backup                cópia do banco agora (além da diária)
+#   bash vm/vm.sh <ambiente> backup                cópia do banco agora (além da diária; no Cloud SQL, backup sob demanda)
 #   bash vm/vm.sh <ambiente> status                estado da VM, dos contêineres e endereços
 #   bash vm/vm.sh <ambiente> logs <serviço>        acompanha o log de um contêiner (ex.: logs roots-api)
 #   bash vm/vm.sh <ambiente> ssh | ligar | desligar
-#   bash vm/vm.sh <ambiente> apagar                apaga VM, IP e firewall (os bancos vão junto; snapshots ficam)
+#   bash vm/vm.sh <ambiente> apagar                apaga VM, IP e firewall (banco no contêiner vai junto; Cloud SQL e
+#                                                  snapshots ficam)
 # As imagens das apps são publicadas pelo GitHub Actions de cada repositório (vm/publicar.sh).
 # Configuração: vm/homologacao.env e vm/producao.env.
 set -euo pipefail
 VMDIR="$(cd "$(dirname "$0")" && pwd)"
-uso() { sed -n '2,16p' "$0" >&2; exit 2; }
+uso() { sed -n '2,17p' "$0" >&2; exit 2; }
 [[ $# -ge 1 && -f "$VMDIR/${1:-}.env" ]] || uso
 # shellcheck source=homologacao.env
 source "$VMDIR/$1.env"
 ACAO="${2:-status}"; shift 2 || shift $#
+CLOUDSQL_INSTANCIA="${CLOUDSQL_INSTANCIA:-}"   # vazio = PostgreSQL num contêiner da VM
 
 G=(--project "$PROJETO")
 REMOTO=/opt/solutions/solutions-infra/vm
@@ -33,6 +35,12 @@ existe() { "$@" >/dev/null 2>&1; }
 passo() { echo; echo "==> $*"; }
 conta() { echo "$1@$PROJETO.iam.gserviceaccount.com"; }
 ip_fixo() { gcloud compute addresses describe "$NOME_IP" --region "$REGIAO" "${G[@]}" --format='value(address)'; }
+# IP privado do Cloud SQL (vazio sem Cloud SQL ou enquanto ele não existe)
+ip_banco() {
+  [[ -n "$CLOUDSQL_INSTANCIA" ]] || return 0
+  gcloud sql instances describe "$CLOUDSQL_INSTANCIA" "${G[@]}" \
+    --format='value(ipAddresses.filter("type:PRIVATE").extract(ipAddress).flatten())' 2>/dev/null || true
+}
 
 # Endereços: roots|swell|auth . [SUBDOMINIO.] DOMINIO; sem DOMINIO, <ip-com-traços>.sslip.io
 sufixo() {
@@ -45,9 +53,50 @@ enderecos() {
   echo "Keycloak: https://auth.$s   (realms roots e praia)"
 }
 # O que a VM lê dos metadados (vm/atualizar.sh e vm/inicializar.sh). Hosts vazios = a VM usa o sslip.io.
+# solutions-db-host: IP privado do Cloud SQL; vazio = PostgreSQL num contêiner da VM.
 metadados() {
   local h=""; [[ -n "$DOMINIO" ]] && h=$(sufixo)
-  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao)"
+  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
+}
+
+# Cloud SQL (PostgreSQL 16) no projeto e na região da VM, só com IP privado na rede "default" (acesso a serviços
+# privados do Google por peering): a VM conecta direto, sem IP público nem proxy. Bancos e usuários: vm/bancos.sh.
+cloudsql() {
+  local faixa="google-servicos-privados"
+  passo "Cloud SQL $CLOUDSQL_INSTANCIA ($CLOUDSQL_TIER, $REGIAO, IP privado, backup por $CLOUDSQL_BACKUP_DIAS dias)"
+  gcloud services enable sqladmin.googleapis.com servicenetworking.googleapis.com "${G[@]}"
+  existe gcloud compute addresses describe "$faixa" --global "${G[@]}" || \
+    gcloud compute addresses create "$faixa" --global --purpose=VPC_PEERING --prefix-length=20 --network=default "${G[@]}"
+  gcloud services vpc-peerings connect --service=servicenetworking.googleapis.com \
+    --ranges="$faixa" --network=default "${G[@]}" 2>/dev/null || \
+  gcloud services vpc-peerings update --service=servicenetworking.googleapis.com \
+    --ranges="$faixa" --network=default --force "${G[@]}"
+  if ! existe gcloud sql instances describe "$CLOUDSQL_INSTANCIA" "${G[@]}"; then
+    # Backup às 5h30 UTC (2h30 em Brasília). A senha do usuário postgres é trocada pela do vm/.env no "instalar".
+    gcloud sql instances create "$CLOUDSQL_INSTANCIA" "${G[@]}" \
+      --database-version=POSTGRES_16 --edition=enterprise --tier="$CLOUDSQL_TIER" \
+      --region="$REGIAO" --availability-type=zonal \
+      --storage-type=SSD --storage-size=10 --storage-auto-increase \
+      --network="projects/$PROJETO/global/networks/default" --no-assign-ip --ssl-mode=ENCRYPTED_ONLY \
+      --backup-start-time=05:30 --retained-backups-count="$CLOUDSQL_BACKUP_DIAS" \
+      --enable-point-in-time-recovery --retained-transaction-log-days=7 \
+      --database-flags=max_connections=100 \
+      --maintenance-window-day=SUN --maintenance-window-hour=7 \
+      --deletion-protection --root-password="$(openssl rand -hex 24)"
+  fi
+  echo "IP privado do banco: $(ip_banco)"
+}
+
+# Bancos e usuários no Cloud SQL: a senha do usuário postgres passa a ser a PG_SENHA do vm/.env da VM e o
+# vm/bancos.sh (na VM) cria o que falta com as senhas do mesmo .env. Seguro rodar de novo.
+preparar_banco() {
+  local pg
+  passo "Bancos e usuários no Cloud SQL $CLOUDSQL_INSTANCIA"
+  pg=$(na_vm "sudo grep '^PG_SENHA=' $REMOTO/.env | cut -d= -f2-")
+  pg=${pg//$'\r'/}
+  [[ -n "$pg" ]] || { echo "PG_SENHA não encontrada no vm/.env da VM." >&2; exit 1; }
+  gcloud sql users set-password postgres --instance="$CLOUDSQL_INSTANCIA" --password="$pg" "${G[@]}"
+  na_vm "sudo bash $REMOTO/bancos.sh"
 }
 
 dns() {
@@ -130,6 +179,9 @@ case "$ACAO" in
       gcloud compute firewall-rules create "$FIREWALL" --network default --direction INGRESS \
         --allow tcp:22,tcp:80,tcp:443,udp:443 --target-tags "$VM" "${G[@]}"
 
+    # Banco antes da VM: o IP privado dele vai nos metadados (solutions-db-host)
+    if [[ -n "$CLOUDSQL_INSTANCIA" ]]; then cloudsql; fi
+
     # Push do app Android: a VM roda com uma conta de serviço que só pode enviar push no projeto Firebase
     CONTA_VM=(--no-service-account --no-scopes)
     if [[ -n "$FIREBASE_PROJETO" ]]; then
@@ -208,6 +260,10 @@ case "$ACAO" in
     [[ -n "$pronta" ]] || { echo "A VM não ficou pronta. Veja o log da inicialização:
   gcloud compute instances get-serial-port-output $VM --zone $ZONA ${G[*]} | grep startup-script | tail -40" >&2; exit 1; }
     na_vm -t "sudo bash $REMOTO/instalar.sh"
+    if [[ -n "$CLOUDSQL_INSTANCIA" ]]; then
+      preparar_banco
+      na_vm "sudo bash $REMOTO/atualizar.sh"   # sobe de novo o que já tem imagem, agora com os bancos prontos
+    fi
     ;;
 
   atualizar)
@@ -220,7 +276,12 @@ case "$ACAO" in
     ;;
 
   backup)
-    na_vm "sudo bash $REMOTO/backup.sh"
+    if [[ -n "$CLOUDSQL_INSTANCIA" ]]; then
+      gcloud sql backups create --instance="$CLOUDSQL_INSTANCIA" --description="manual (vm.sh backup)" "${G[@]}"
+      gcloud sql backups list --instance="$CLOUDSQL_INSTANCIA" --limit=5 "${G[@]}"
+    else
+      na_vm "sudo bash $REMOTO/backup.sh"
+    fi
     ;;
 
   ligar)
@@ -236,6 +297,10 @@ case "$ACAO" in
   status)
     ESTADO=$(gcloud compute instances describe "$VM" --zone "$ZONA" "${G[@]}" --format='value(status)')
     echo "VM $VM ($AMBIENTE): $ESTADO"
+    if [[ -n "$CLOUDSQL_INSTANCIA" ]]; then
+      echo "Cloud SQL $CLOUDSQL_INSTANCIA: $(gcloud sql instances describe "$CLOUDSQL_INSTANCIA" "${G[@]}" \
+        --format='value(state,settings.tier)' 2>/dev/null || echo 'não encontrado') ($(ip_banco))"
+    fi
     enderecos
     if [[ "$ESTADO" == RUNNING ]]; then
       na_vm "cd $REMOTO && sudo docker compose ps --format 'table {{.Service}}\t{{.Status}}' && echo &&
@@ -260,6 +325,9 @@ case "$ACAO" in
     gcloud compute addresses delete "$NOME_IP" --region "$REGIAO" "${G[@]}" --quiet || true
     gcloud compute firewall-rules delete "$FIREWALL" "${G[@]}" --quiet || true
     echo "A conta de deploy e o Workload Identity (gratuitos) ficam; apague no console se quiser."
+    if [[ -n "$CLOUDSQL_INSTANCIA" ]]; then
+      echo "O Cloud SQL $CLOUDSQL_INSTANCIA (com os dados) também fica: tem proteção contra exclusão e continua cobrando."
+    fi
     ;;
 
   *)

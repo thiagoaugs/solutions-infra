@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: ShellCheck (erros e avisos)
         run: shellcheck -S warning -x $(git ls-files '*.sh')
       - name: PyYAML (para validar os arquivos do Cloud Run)

@@ -1,14 +1,11 @@
-# PRODUÇÃO: aplicado por cima do compose.yml (o instalar.sh põe COMPOSE_FILE=compose.yml:compose.producao.yml no
+# PRODUÇÃO: aplicado por cima do compose.yml (o atualizar.sh põe COMPOSE_FILE=compose.yml:compose.producao.yml no
 # .env da VM de produção). Só muda o que a produção precisa a mais: memória (e2-medium, 4 GB) e Java com o
-# compilador completo (mais rápido depois de aquecido, à custa de memória). Ambiente, dados de exemplo e push vêm do
-# .env (atualizar.sh). Soma dos tetos: ~3,5 GB; o uso real fica bem abaixo.
+# compilador completo (mais rápido depois de aquecido, à custa de memória). Ambiente, dados de exemplo, push e o
+# endereço do banco (Cloud SQL, DB_HOST) vêm do .env (atualizar.sh). Soma dos tetos: ~2,8 GB; o uso real fica bem abaixo.
+# Conexões no Cloud SQL (max_connections=100, vm/producao.env): Keycloak 20 + cada API 10 (Hikari) + Flyway.
 x-java-api-prod: &java-api-prod "-XX:MaxRAMPercentage=60 -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError -Duser.timezone=America/Sao_Paulo"
 
 services:
-  postgres:
-    command: ["postgres", "-c", "max_connections=80", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=512MB"]
-    mem_limit: 768m
-
   keycloak:
     environment:
       KC_DB_POOL_MAX_SIZE: "20"

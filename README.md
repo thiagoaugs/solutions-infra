@@ -15,10 +15,11 @@ fica nos outros repositórios:
 
 ## Ambientes
 
-Roots e Swell rodam juntos (um Postgres e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
+Roots e Swell rodam juntos (um PostgreSQL e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
 
-- **homologação**: `e2-micro` gratuita nos EUA, publicada a cada push na `main` (~US$ 3,6/mês, só o IP);
-- **produção**: `e2-medium` em São Paulo, publicada por tag de versão `v1.2.3`, com backup diário (~US$ 45/mês).
+- **homologação**: `e2-small` nos EUA, Postgres num contêiner, publicada a cada push na `main` (~US$ 16/mês);
+- **produção**: `e2-medium` em São Paulo com o banco no **Cloud SQL** (IP privado, backup diário e PITR), publicada
+  por tag de versão `v1.2.3` (~US$ 75-80/mês).
 
 O GitHub Actions de cada repositório constrói a imagem e envia para a VM (`vm/publicar.sh`). Passo a passo, domínio,
 custos e backup: **[docs/deploy-vm.md](docs/deploy-vm.md)**.
@@ -37,8 +38,8 @@ vm/                           ambientes em uso: VMs com docker compose (ver docs
   homologacao.env, producao.env   configuração de cada VM (projeto, máquina, domínio, backup)
   vm.sh                       comandos no Cloud Shell: criar, dns, instalar, status, voltar, backup...
   publicar.sh                 roda no GitHub Actions: build da imagem, envio por SSH e subida
-  compose.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile
-  inicializar.sh, instalar.sh, atualizar.sh, backup.sh   rodam na VM
+  compose.yml, compose.postgres.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile
+  inicializar.sh, instalar.sh, atualizar.sh, bancos.sh, backup.sh   rodam na VM
 gcp/                          Cloud Run (fora de uso)
   ambientes/<produto>-<ambiente>.env   configuração de cada projeto (swell|roots × homologacao|producao)
   ambiente.sh                 carrega produto e ambiente (obrigatórios; produção pede confirmação no terminal)
