@@ -199,7 +199,8 @@ case "$ACAO" in
       situacao=$(na_vm "if ! command -v docker >/dev/null; then echo 'instalando o Docker'; \
         elif [ ! -f $REMOTO/instalar.sh ]; then echo 'clonando o solutions-infra'; else echo pronta; fi" 2>"$ERRO_SSH") \
         || situacao="SSH falhou: $(grep -v '^ *$' "$ERRO_SSH" | tail -n 1)"
-      [[ "$situacao" == pronta ]] && { pronta=1; break; }
+      situacao=${situacao//$'\r'/}   # o SSH pode devolver a linha com \r no fim
+      [[ "$situacao" == *pronta* ]] && { pronta=1; break; }
       echo "  [$i/60] $situacao"
       sleep 15
     done
