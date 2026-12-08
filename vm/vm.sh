@@ -191,11 +191,21 @@ case "$ACAO" in
     ;;
 
   instalar)
-    echo "Esperando a VM terminar de instalar o Docker e clonar o solutions-infra..."
-    for _ in $(seq 1 60); do
-      na_vm "command -v docker >/dev/null && test -f $REMOTO/instalar.sh" 2>/dev/null && break
+    echo "Esperando a VM terminar de instalar o Docker e clonar o solutions-infra (até 15 min)..."
+    ERRO_SSH=$(mktemp)
+    pronta=""
+    for i in $(seq 1 60); do
+      # pronta = entrou por SSH e achou Docker e o solutions-infra; senão mostra o porquê
+      situacao=$(na_vm "if ! command -v docker >/dev/null; then echo 'instalando o Docker'; \
+        elif [ ! -f $REMOTO/instalar.sh ]; then echo 'clonando o solutions-infra'; else echo pronta; fi" 2>"$ERRO_SSH") \
+        || situacao="SSH falhou: $(grep -v '^ *$' "$ERRO_SSH" | tail -n 1)"
+      [[ "$situacao" == pronta ]] && { pronta=1; break; }
+      echo "  [$i/60] $situacao"
       sleep 15
     done
+    rm -f "$ERRO_SSH"
+    [[ -n "$pronta" ]] || { echo "A VM não ficou pronta. Veja o log da inicialização:
+  gcloud compute instances get-serial-port-output $VM --zone $ZONA ${G[*]} | grep startup-script | tail -40" >&2; exit 1; }
     na_vm -t "sudo bash $REMOTO/instalar.sh"
     ;;
 
