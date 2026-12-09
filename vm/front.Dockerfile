@@ -16,14 +16,26 @@ RUN npx ng build --base-href /app/ \
 
 FROM caddy:2.8-alpine
 COPY --from=build /site /srv
-# /app/...: SPA (rota desconhecida volta para o index.html do app; pastas como /app/surf/ usam o index.html delas). index/manifest/service worker sem cache; arquivos
-# com hash, cache longo. Resto: landing (página inexistente volta para a página inicial dela).
+# /app/...: SPA (rota desconhecida volta para o index.html do app). index/manifest/service worker sem cache; arquivos
+# com hash, cache longo. Resto: landing (página inexistente volta para a página inicial dela); pastas da landing, como
+# /surf/ (projeto de surf do Swell, landing/surf/), usam o index.html delas. Sem a barra final, redireciona: senão os
+# arquivos relativos da página (style.css...) viriam da raiz. /app/surf/ (endereço antigo) → /surf/, só onde ele existe.
 RUN printf '%s\n' \
   ':80 {' \
   '  root * /srv' \
   '  encode gzip' \
   '  redir /app /app/ 308' \
-  '  @semcache path / /index.html /script.js /style.css /app/ /app/index.html /app/manifest.webmanifest /app/ngsw-worker.js /app/ngsw.json /app/safety-worker.js /app/worker-basic.min.js' \
+  '  @pasta {' \
+  '    path_regexp ^/[a-z0-9-]+$' \
+  '    file {path}/index.html' \
+  '  }' \
+  '  redir @pasta {path}/ 308' \
+  '  @surfantigo {' \
+  '    path /app/surf /app/surf/*' \
+  '    file /surf/index.html' \
+  '  }' \
+  '  redir @surfantigo /surf/ 308' \
+  '  @semcache path / /index.html /script.js /style.css /*/ /*/index.html /*/script.js /*/style.css /app/ /app/index.html /app/manifest.webmanifest /app/ngsw-worker.js /app/ngsw.json /app/safety-worker.js /app/worker-basic.min.js' \
   '  header @semcache Cache-Control "no-cache"' \
   '  @hash path_regexp \-[A-Z0-9]{8,}\.(js|css)$' \
   '  header @hash Cache-Control "public, max-age=31536000, immutable"' \
