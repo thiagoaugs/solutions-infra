@@ -11,6 +11,7 @@ fica nos outros repositórios:
 | `solutions-praia-frontend` | Telas Angular do Swell, no Firebase Hosting |
 | `solutions-roots-api` | API Java da Roots, vira a imagem `roots-api` |
 | `solutions-roots-frontend` | Telas Angular da Roots, no Firebase Hosting |
+| `site-flexSolutions` | Site institucional da Flex (estático), na raiz do domínio de cada VM |
 | **`solutions-infra`** (este) | como e onde tudo roda: GCP, ambientes, Keycloak, hibernação |
 
 ## Ambientes
@@ -38,7 +39,7 @@ vm/                           ambientes em uso: VMs com docker compose (ver docs
   homologacao.env, producao.env   configuração de cada VM (projeto, máquina, domínio, backup)
   vm.sh                       comandos no Cloud Shell: criar, dns, instalar, status, voltar, backup...
   publicar.sh                 roda no GitHub Actions: build da imagem, envio por SSH e subida
-  compose.yml, compose.postgres.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile
+  compose.yml, compose.postgres.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile, site.Dockerfile
   inicializar.sh, instalar.sh, atualizar.sh, bancos.sh, backup.sh   rodam na VM
 gcp/                          Cloud Run (fora de uso)
   ambientes/<produto>-<ambiente>.env   configuração de cada projeto (swell|roots × homologacao|producao)

@@ -1,6 +1,6 @@
 # Entrada única da VM: HTTPS automático (Let's Encrypt) e roteamento por endereço.
 # Em cada produto, /api/ vai para a API e o resto para o contêiner do front (landing na raiz, app em /app/).
-# HOST_ROOTS, HOST_SWELL e HOST_AUTH vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+# HOST_ROOTS, HOST_SWELL, HOST_AUTH e HOST_FLEX vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
 
 {$HOST_ROOTS} {
 	encode gzip
@@ -25,4 +25,9 @@
 # Keycloak único (realms roots e praia)
 {$HOST_AUTH} {
 	reverse_proxy keycloak:8080
+}
+
+# Site institucional da Flex (repositório site-flexSolutions, vm/site.Dockerfile) na raiz do domínio do ambiente
+{$HOST_FLEX} {
+	reverse_proxy flex-site:80
 }

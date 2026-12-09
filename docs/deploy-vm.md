@@ -14,7 +14,7 @@ se uma app cair ou entrar em loop, ela só reinicia dentro da VM e a conta não 
 | Banco | PostgreSQL num contêiner da VM | **Cloud SQL** `solutions-producao-db` (PostgreSQL 16, `db-g1-small`, IP privado) |
 | Backup | — (dados de teste) | Cloud SQL: backup diário (14 dias) + recuperação até um instante (7 dias); snapshot diário do disco da VM (14 dias) |
 | Publicação | push na `main` | tag de versão `v1.2.3` |
-| Endereços | `roots.hml.DOMINIO`, `swell.hml.DOMINIO`, `auth.hml.DOMINIO` | `roots.DOMINIO`, `swell.DOMINIO`, `auth.DOMINIO` |
+| Endereços | `roots.hml.DOMINIO`, `swell.hml.DOMINIO`, `auth.hml.DOMINIO` e o site da Flex em `hml.DOMINIO` | `roots.DOMINIO`, `swell.DOMINIO`, `auth.DOMINIO` e o site da Flex em `DOMINIO` |
 | Em cada produto | landing em `/`, app em `/app/`, API em `/api/` | idem |
 | Custo/mês (aprox.) | **~US$ 16** (VM ~12, IP ~3,6) | **~US$ 75-80** (VM ~37, disco ~3, snapshots ~1, IP ~3,6, Cloud SQL ~30-35) |
 
@@ -30,6 +30,7 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | `keycloak` | Keycloak único com os realms `roots` e `praia` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
 | `roots-api`, `swell-api` | APIs Java (Dockerfile de cada repositório) |
 | `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
+| `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
 
 O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
 que entra por cima: na homologação, `vm/compose.postgres.yml` (o contêiner `postgres`); na produção,
@@ -68,6 +69,7 @@ Registro.br" → Editar zona). Em dez/2026 o domínio apontava para `ns77`/`ns78
 `bash vm/vm.sh <ambiente> dns` mostra o que criar, por exemplo:
 
 ```
+hml         A   <IP da homologação>        @       A   <IP da produção>      (site da Flex)
 roots.hml   A   <IP da homologação>        roots   A   <IP da produção>
 swell.hml   A   <IP da homologação>        swell   A   <IP da produção>
 auth.hml    A   <IP da homologação>        auth    A   <IP da produção>
@@ -94,6 +96,7 @@ tag v1.2.3    → testes → build da imagem no runner → envio por SSH → VM 
 |---|---|---|
 | `solutions-roots-api` / `solutions-praia-api` | `roots-api` / `swell-api` | `ci-cd.yml` |
 | `solutions-roots-frontend` / `solutions-praia-frontend` | `roots-front` / `swell-front` | `ci-cd.yml` |
+| `site-flexSolutions` | `flex-site` | `ci-cd.yml` |
 | `solutions-infra` | `keycloak` + configuração (`compose.yml`, `Caddyfile`...) | `vm.yml` |
 
 A produção usa a configuração da **última tag `v*` do solutions-infra** (a homologação, a da `main`): uma mudança

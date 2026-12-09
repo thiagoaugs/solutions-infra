@@ -12,6 +12,7 @@
 #   https://HOST_ROOTS   telas da Roots  (/api → roots-api)
 #   https://HOST_SWELL   telas do Swell  (/api → swell-api)
 #   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
+#   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO)
 # Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-small) são tetos, não reserva
 # (~1,5-2x o medido): um vazamento num contêiner não derruba a VM inteira (1 GB + 2 GB de troca).
 # pull_policy never: as imagens solutions/* são só locais (nunca buscar um homônimo no Docker Hub).
@@ -37,6 +38,7 @@ services:
       HOST_ROOTS: ${HOST_ROOTS:?rode vm/instalar.sh}
       HOST_SWELL: ${HOST_SWELL:?rode vm/instalar.sh}
       HOST_AUTH: ${HOST_AUTH:?rode vm/instalar.sh}
+      HOST_FLEX: ${HOST_FLEX:?rode vm/atualizar.sh}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-dados:/data
@@ -134,6 +136,13 @@ services:
     image: solutions/swell-front   # vm/front.Dockerfile
     pull_policy: never
     mem_limit: 64m
+
+  # ------------------------------------------------------------------ Site institucional da Flex (raiz do domínio)
+  flex-site:
+    <<: *sempre
+    image: solutions/flex-site   # vm/site.Dockerfile, publicado pelo CI/CD do repositório site-flexSolutions
+    pull_policy: never
+    mem_limit: 32m
 
 volumes:
   caddy-dados:

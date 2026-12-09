@@ -15,7 +15,7 @@ AMB="${1:?informe o ambiente (homologacao|producao)}"
 source "$VMDIR/$AMB.env"
 SERVICO="${2:?informe o serviço}"; CONTEXTO="${3:?informe a pasta do build}"; DOCKERFILE="${4:-}"
 case "$SERVICO" in
-  keycloak|roots-api|roots-front|swell-api|swell-front) ;;
+  keycloak|roots-api|roots-front|swell-api|swell-front|flex-site) ;;
   *) echo "Serviço desconhecido: $SERVICO" >&2; exit 2 ;;
 esac
 IMAGEM="solutions/$SERVICO"

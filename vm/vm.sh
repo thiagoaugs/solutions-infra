@@ -51,6 +51,7 @@ enderecos() {
   echo "Roots:    https://roots.$s"
   echo "Swell:    https://swell.$s"
   echo "Keycloak: https://auth.$s   (realms roots e praia)"
+  echo "Flex:     https://$s   (site institucional)"
 }
 # O que a VM lê dos metadados (vm/atualizar.sh e vm/inicializar.sh). Hosts vazios = a VM usa o sslip.io.
 # solutions-db-host: IP privado do Cloud SQL; vazio = PostgreSQL num contêiner da VM.
@@ -106,6 +107,8 @@ dns() {
     return
   fi
   echo "No painel de DNS do domínio $DOMINIO, crie estes registros (tipo A, TTL 3600):"
+  # site da Flex na raiz do domínio do ambiente: "hml" na homologação, "@" (o próprio domínio) na produção
+  printf '  %-28s A  %s\n' "${SUBDOMINIO:-@}" "$ip"
   for n in roots swell auth; do
     printf '  %-28s A  %s\n' "$n${SUBDOMINIO:+.$SUBDOMINIO}" "$ip"
   done

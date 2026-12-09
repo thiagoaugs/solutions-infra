@@ -38,11 +38,14 @@ SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.
 HOST_ROOTS=$(meta attributes/solutions-host-roots); HOST_ROOTS=${HOST_ROOTS:-roots.$SSLIP}
 HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swell.$SSLIP}
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
+# Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
+HOST_FLEX=${HOST_ROOTS#roots.}
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
 definir HOST_SWELL "$HOST_SWELL"
 definir HOST_AUTH "$HOST_AUTH"
+definir HOST_FLEX "$HOST_FLEX"
 definir FIREBASE_PROJETO "$FIREBASE"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
 # Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
@@ -68,7 +71,7 @@ definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
 # Serviços das apps só sobem se a imagem já foi publicada (senão o compose tentaria baixá-la e falharia)
-APPS=(keycloak roots-api roots-front swell-api swell-front)
+APPS=(keycloak roots-api roots-front swell-api swell-front flex-site)
 PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
 SUBIR=(caddy)
