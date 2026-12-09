@@ -19,10 +19,13 @@ definir() {   # CHAVE VALOR: troca a linha no .env (ou acrescenta)
 }
 AMBIENTE=$(meta attributes/solutions-ambiente); AMBIENTE=${AMBIENTE:-homologacao}
 
-# Configuração (este repositório): homologação segue a main; produção, a última tag v* (só o que foi liberado)
-# Configuração do Caddy: o Caddyfile e os endereços ativos deste ambiente (caddy-ativos/, ver o painel abaixo)
+# Configuração do Caddy: o Caddyfile e os endereços ativos deste ambiente (caddy-ativos/, ver o painel abaixo).
+# Guardada antes do git pull (ou herdada da 1ª execução, quando este script se reinicia abaixo).
 estado_caddy() { { cat Caddyfile; cat caddy-ativos/*.caddy 2>/dev/null || true; } | sha256sum; }
-CADDY_ANTES=$(estado_caddy)
+CADDY_ANTES=${CADDY_ANTES_HERDADO:-$(estado_caddy)}
+SCRIPT_ANTES=$(sha256sum "$VMDIR/atualizar.sh")
+
+# Configuração (este repositório): homologação segue a main; produção, a última tag v* (só o que foi liberado)
 if [[ -d ../.git ]]; then
   git -C .. fetch -q --tags origin
   VERSAO_INFRA=""
@@ -34,6 +37,12 @@ if [[ -d ../.git ]]; then
     echo "==> solutions-infra main"
     git -C .. checkout -q main && git -C .. merge -q --ff-only origin/main
   fi
+fi
+# O bash continua rodando a versão deste script que já tinha carregado: se o git pull trouxe uma nova, roda a nova
+# (senão uma mudança no compose.yml ou no Caddyfile que dependa dela só funcionaria na publicação seguinte).
+if [[ -z "${ATUALIZAR_REINICIADO:-}" && "$(sha256sum "$VMDIR/atualizar.sh")" != "$SCRIPT_ANTES" ]]; then
+  echo "==> atualizar.sh mudou: rodando a versão nova"
+  exec env ATUALIZAR_REINICIADO=1 CADDY_ANTES_HERDADO="$CADDY_ANTES" bash "$VMDIR/atualizar.sh" "$@"
 fi
 # Sem domínio: <ip-com-traços>.sslip.io (DNS público e gratuito que devolve o próprio IP)
 SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.io"
