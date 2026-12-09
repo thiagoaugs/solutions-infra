@@ -30,6 +30,7 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | `keycloak` | Keycloak único com os realms `roots` e `praia` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
 | `roots-api`, `swell-api` | APIs Java (Dockerfile de cada repositório) |
 | `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
+| `painel` | **Dozzle**: lista dos contêineres, logs ao vivo com busca, CPU e memória, em `painel.hml.DOMINIO`, com login (só visualização). **Só na homologação** |
 | `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
 
 O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
@@ -73,6 +74,7 @@ hml         A   <IP da homologação>        @       A   <IP da produção>     
 roots.hml   A   <IP da homologação>        roots   A   <IP da produção>
 swell.hml   A   <IP da homologação>        swell   A   <IP da produção>
 auth.hml    A   <IP da homologação>        auth    A   <IP da produção>
+painel.hml  A   <IP da homologação>        (painel: só na homologação)
 ```
 
 O Caddy pede o certificado HTTPS sozinho assim que o DNS responder com o IP certo (alguns minutos a algumas horas,
@@ -157,6 +159,13 @@ bash vm/vm.sh producao backup                  # backup do Cloud SQL agora
 bash vm/vm.sh producao atualizar               # reaplica configuração e imagens que já estão na VM
 bash vm/vm.sh producao ssh
 ```
+
+**Painel (contêineres e logs, só na homologação)**: `https://painel.hml.DOMINIO`, usuário `admin`, senha em
+`PAINEL_SENHA` (`bash vm/vm.sh <ambiente> ssh` e `sudo grep PAINEL_SENHA /opt/solutions/solutions-infra/vm/.env`). Na produção ele não sobe e o endereço nem existe
+(os logs de lá têm dados de clientes): use `vm.sh producao logs <serviço>` ou `ssh`.
+O `atualizar.sh` gera a senha e o login (`vm/painel/users.yml`) na primeira vez; sem esse arquivo o painel não sobe.
+Trocar a senha: apague `vm/painel/users.yml` e a linha `PAINEL_SENHA` do `.env` e rode `bash vm/vm.sh homologacao atualizar`.
+O painel só olha (sem ações nem terminal nos contêineres).
 
 Senhas e chaves ficam só em `vm/.env` **na VM** (gerado pelo `instalar.sh`). Apagar esse arquivo = perder o acesso
 aos bancos (na produção, dá para trocar as senhas no Cloud SQL pelo console e regravar o `.env`).

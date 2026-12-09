@@ -1,0 +1,5 @@
+# Painel dos contêineres e logs (Dozzle; o login é dele). Só na homologação: o vm/atualizar.sh copia este arquivo
+# para vm/caddy-ativos/ (importado pelo vm/Caddyfile) fora da produção.
+{$HOST_PAINEL} {
+	reverse_proxy painel:8080
+}

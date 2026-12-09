@@ -13,6 +13,7 @@
 #   https://HOST_SWELL   telas do Swell  (/api → swell-api)
 #   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
 #   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO)
+#   https://HOST_PAINEL  painel dos contêineres e logs (Dozzle, com login; só na homologação)
 # Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-small) são tetos, não reserva
 # (~1,5-2x o medido): um vazamento num contêiner não derruba a VM inteira (1 GB + 2 GB de troca).
 # pull_policy never: as imagens solutions/* são só locais (nunca buscar um homônimo no Docker Hub).
@@ -39,8 +40,10 @@ services:
       HOST_SWELL: ${HOST_SWELL:?rode vm/instalar.sh}
       HOST_AUTH: ${HOST_AUTH:?rode vm/instalar.sh}
       HOST_FLEX: ${HOST_FLEX:?rode vm/atualizar.sh}
+      HOST_PAINEL: ${HOST_PAINEL:?rode vm/atualizar.sh}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-ativos:/etc/caddy/ativos:ro   # vm/atualizar.sh: endereços de cada ambiente (painel.caddy)
       - caddy-dados:/data
     networks:
       default:
@@ -143,6 +146,24 @@ services:
     image: solutions/flex-site   # vm/site.Dockerfile, publicado pelo CI/CD do repositório site-flexSolutions
     pull_policy: never
     mem_limit: 32m
+
+  # ------------------------------------------------------------------ Painel: contêineres e logs (Dozzle)
+  # Só na HOMOLOGAÇÃO (o atualizar.sh não sobe na produção).
+  # https://HOST_PAINEL, com login (usuário admin; senha PAINEL_SENHA no vm/.env, gerada pelo atualizar.sh, que também
+  # cria painel/users.yml). Só olha: sem ações nem terminal nos contêineres. Docker só leitura.
+  painel:
+    <<: *sempre
+    image: amir20/dozzle:v11.5.0
+    environment:
+      DOZZLE_AUTH_PROVIDER: simple
+      DOZZLE_AUTH_TTL: 12h
+      DOZZLE_HOSTNAME: ${AMBIENTE}
+      DOZZLE_NO_ANALYTICS: "true"
+      DOZZLE_DISABLE_SETUP_WIZARD: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./painel:/data
+    mem_limit: 64m
 
 volumes:
   caddy-dados:

@@ -13,3 +13,7 @@ credenciais*.json
 # arquivos temporários
 *.log
 tmp/
+
+# gerados na VM pelo vm/atualizar.sh: login do painel (Dozzle) e endereços ativos do Caddy
+vm/painel/
+vm/caddy-ativos/

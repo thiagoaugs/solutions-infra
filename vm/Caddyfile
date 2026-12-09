@@ -1,6 +1,6 @@
 # Entrada única da VM: HTTPS automático (Let's Encrypt) e roteamento por endereço.
 # Em cada produto, /api/ vai para a API e o resto para o contêiner do front (landing na raiz, app em /app/).
-# HOST_ROOTS, HOST_SWELL, HOST_AUTH e HOST_FLEX vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+# HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX e HOST_PAINEL vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
 
 {$HOST_ROOTS} {
 	encode gzip
@@ -31,3 +31,7 @@
 {$HOST_FLEX} {
 	reverse_proxy flex-site:80
 }
+
+# Endereços que só existem em alguns ambientes (o vm/atualizar.sh copia para vm/caddy-ativos/): hoje, o painel dos
+# contêineres e logs (vm/painel.caddy), só na homologação. Pasta vazia = nada importado.
+import /etc/caddy/ativos/*.caddy

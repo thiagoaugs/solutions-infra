@@ -20,7 +20,9 @@ definir() {   # CHAVE VALOR: troca a linha no .env (ou acrescenta)
 AMBIENTE=$(meta attributes/solutions-ambiente); AMBIENTE=${AMBIENTE:-homologacao}
 
 # Configuração (este repositório): homologação segue a main; produção, a última tag v* (só o que foi liberado)
-CADDY_ANTES=$(sha256sum Caddyfile)
+# Configuração do Caddy: o Caddyfile e os endereços ativos deste ambiente (caddy-ativos/, ver o painel abaixo)
+estado_caddy() { { cat Caddyfile; cat caddy-ativos/*.caddy 2>/dev/null || true; } | sha256sum; }
+CADDY_ANTES=$(estado_caddy)
 if [[ -d ../.git ]]; then
   git -C .. fetch -q --tags origin
   VERSAO_INFRA=""
@@ -40,12 +42,14 @@ HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swe
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
+HOST_PAINEL="painel.$HOST_FLEX"
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
 definir HOST_SWELL "$HOST_SWELL"
 definir HOST_AUTH "$HOST_AUTH"
 definir HOST_FLEX "$HOST_FLEX"
+definir HOST_PAINEL "$HOST_PAINEL"
 definir FIREBASE_PROJETO "$FIREBASE"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
 # Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
@@ -76,6 +80,35 @@ PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
 SUBIR=(caddy)
 [[ -n "$DB_EXTERNO" ]] || SUBIR+=(postgres)
+
+# Painel (Dozzle), SÓ FORA DA PRODUÇÃO: na produção não sobe e o endereço dele nem entra no Caddy (os logs de lá têm
+# dados de clientes; para ver, vm.sh producao logs/ssh). Login: usuário admin, senha PAINEL_SENHA do .env (gerada uma
+# vez). Trocar a senha: apague painel/users.yml e a linha PAINEL_SENHA do .env e rode este script de novo. Sem o
+# arquivo de login o painel não sobe (nunca aberto sem senha); uma falha aqui só avisa, não impede as apps.
+mkdir -p caddy-ativos
+PAINEL=sim; [[ "$AMBIENTE" == producao ]] && PAINEL=nao
+if [[ "$PAINEL" == nao ]]; then
+  rm -f caddy-ativos/painel.caddy
+  docker compose rm -sf painel >/dev/null 2>&1 || true
+fi
+[[ "$PAINEL" == sim ]] && mkdir -p painel && chmod 700 painel
+if [[ "$PAINEL" == sim && ! -s painel/users.yml ]]; then
+  PAINEL_SENHA=$(grep '^PAINEL_SENHA=' "$ENV" | cut -d= -f2- || true)
+  if [[ -z "$PAINEL_SENHA" ]]; then PAINEL_SENHA=$(openssl rand -hex 12); definir PAINEL_SENHA "$PAINEL_SENHA"; fi
+  IMAGEM_PAINEL=$(sed -n 's|^ *image: *\(amir20/dozzle:[^ ]*\).*|\1|p' compose.yml)
+  if docker run --rm "$IMAGEM_PAINEL" generate admin --name "Admin $AMBIENTE" --password "$PAINEL_SENHA" \
+       > painel/users.yml.tmp && grep -q '^ *admin:' painel/users.yml.tmp; then
+    mv painel/users.yml.tmp painel/users.yml && chmod 600 painel/users.yml
+    echo "==> login do painel criado: usuário admin, senha em PAINEL_SENHA (sudo grep PAINEL_SENHA $ENV)"
+  else
+    rm -f painel/users.yml.tmp
+    echo "    (aviso: não foi possível criar o login do painel; ele fica desligado até a próxima atualização)" >&2
+  fi
+fi
+if [[ "$PAINEL" == sim && -s painel/users.yml ]]; then
+  SUBIR+=(painel)
+  cp painel.caddy caddy-ativos/painel.caddy
+fi
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
   else echo "    (sem imagem solutions/$s ainda: publique pelo GitHub Actions)"; fi
@@ -84,8 +117,8 @@ done
 echo "==> subida ($AMBIENTE): ${SUBIR[*]}"
 docker compose up -d --no-build "${SUBIR[@]}"
 # O Caddyfile é montado como arquivo: o git pull troca o arquivo e o contêiner continuaria vendo o antigo
-if [[ "$(sha256sum Caddyfile)" != "$CADDY_ANTES" ]]; then
-  echo "==> Caddyfile mudou: recriando o caddy"
+if [[ "$(estado_caddy)" != "$CADDY_ANTES" ]]; then
+  echo "==> configuração do Caddy mudou: recriando o caddy"
   docker compose up -d --no-build --force-recreate caddy
 fi
 
@@ -102,4 +135,6 @@ echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
 echo "Keycloak: https://$HOST_AUTH   (realms roots e praia)"
+echo "Flex:     https://$HOST_FLEX"
+if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi
 echo "Keycloak e APIs levam alguns minutos para ficar prontos depois de reiniciar."
