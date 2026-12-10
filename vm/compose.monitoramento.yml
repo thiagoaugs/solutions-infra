@@ -1,9 +1,9 @@
-# OBSERVABILIDADE: métricas, alertas e painéis, por cima do compose.yml nos dois ambientes (o atualizar.sh acrescenta
-# este arquivo ao COMPOSE_FILE do .env). Cada VM monitora a si mesma. Detalhes: docs/observabilidade.md.
+# OBSERVABILIDADE: métricas, alertas e painéis, por cima do compose.yml SÓ NA PRODUÇÃO (o atualizar.sh acrescenta
+# este arquivo ao COMPOSE_FILE do .env quando MONITORAMENTO=sim). A VM monitora a si mesma. Detalhes: docs/observabilidade.md.
 #
 #   prometheus          coleta as métricas a cada 30 s e avalia as regras de alerta (monitoramento/regras/)
 #   alertmanager        agrupa os alertas e manda no Telegram (configuração gerada pelo atualizar.sh a partir do .env)
-#   grafana             painéis, em https://HOST_MONITOR (monitor.hml.DOMINIO / monitor.DOMINIO), com login
+#   grafana             painéis, em https://HOST_MONITOR (monitor.DOMINIO, vm/monitor.caddy), com login
 #   node-exporter       a VM: CPU, memória, troca, disco, reinícios
 #   cadvisor            os contêineres: CPU e memória de cada um contra o limite, reinícios
 #   blackbox            de fora para dentro: os endereços públicos respondem? certificado HTTPS vencendo?
@@ -14,8 +14,7 @@
 # Pastas montadas inteiras (não arquivos): o git pull troca os arquivos e o atualizar.sh reinicia o que mudou.
 # Logs (Loki e Alloy) ficam à parte, em compose.logs.yml: só na produção.
 # Memória (tetos; uso medido bem abaixo): ~700 MB somados, ~370 MB de uso real (docs/observabilidade.md). Na e2-small
-# da homologação (2 GB) fica apertado com as apps (~750-910 MB); a retenção curta e a coleta a cada 30 s mantêm o
-# Prometheus pequeno.
+# da homologação (2 GB) não coube junto das apps (troca e a roots-api congelando): por isso só na produção.
 
 x-monitor: &monitor
   restart: unless-stopped

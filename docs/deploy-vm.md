@@ -32,14 +32,14 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
 | `painel` | **Dozzle**: lista dos contêineres, logs ao vivo com busca, CPU e memória, em `painel.hml.DOMINIO`, com login (só visualização). **Só na homologação** |
 | `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
-| `prometheus`, `alertmanager`, `grafana` + coletores | **observabilidade**: métricas, logs (Loki, só na produção: `vm/compose.logs.yml`), alertas no Telegram e painéis em `monitor.hml.DOMINIO` / `monitor.DOMINIO` (`vm/compose.monitoramento.yml`). Ver [observabilidade.md](observabilidade.md) |
+| `prometheus`, `alertmanager`, `grafana` + coletores | **observabilidade**: métricas, logs (Loki, só na produção: `vm/compose.logs.yml`), alertas no Telegram e painéis em `monitor.DOMINIO` (`vm/compose.monitoramento.yml`). **Só na produção**. Ver [observabilidade.md](observabilidade.md) |
 
 O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
 que entra por cima: na homologação, `vm/compose.postgres.yml` (o contêiner `postgres`); na produção,
 `vm/compose.producao.yml` (mais memória, Java com o compilador completo) e o banco no Cloud SQL. A homologação foi medida em ~910 MB no total
 (Keycloak ~270 MB, cada API ~250 MB, Postgres ~75 MB). Na `e2-micro` do Free Tier (1 GB) parte ficava na troca e
-tudo ficava lento (27 s no 1º login, estourando o prazo das telas); a `e2-small` (2 GB) cabe, mas sem
-folga com o monitoramento (ver [observabilidade.md](observabilidade.md#custo-de-recursos)).
+tudo ficava lento (27 s no 1º login, estourando o prazo das telas); a `e2-small` (2 GB) cabe, mas não junto do
+monitoramento, que por isso fica só na produção (ver [observabilidade.md](observabilidade.md#custo-de-recursos)).
 
 Os dois arquivos de realm usam as mesmas variáveis (`${REALM_URL_PUBLICA}`...). O `vm/keycloak.Dockerfile` troca
 para `${ROOTS_REALM_...}` e `${SWELL_REALM_...}`, e o `compose.yml` preenche cada uma com o valor do seu produto.
@@ -76,7 +76,7 @@ hml         A   <IP da homologação>        @       A   <IP da produção>     
 roots.hml   A   <IP da homologação>        roots   A   <IP da produção>
 swell.hml   A   <IP da homologação>        swell   A   <IP da produção>
 auth.hml    A   <IP da homologação>        auth    A   <IP da produção>
-monitor.hml A   <IP da homologação>        monitor A   <IP da produção>      (Grafana)
+                                           monitor A   <IP da produção>      (Grafana: só na produção)
 painel.hml  A   <IP da homologação>        (painel: só na homologação)
 ```
 

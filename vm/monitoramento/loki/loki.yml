@@ -1,6 +1,6 @@
 # Loki da VM (vm/compose.monitoramento.yml): guarda os logs dos contêineres que o Alloy manda. Um processo só, dados
 # no disco da VM (volume loki-dados). Só na rede interna: o Grafana consulta em http://loki:3100.
-# Retenção de 7 dias nos dois ambientes: na produção os logs têm dados de clientes (ver docs/observabilidade.md).
+# Retenção de 7 dias (o Loki só roda na produção): na produção os logs têm dados de clientes (ver docs/observabilidade.md).
 auth_enabled: false
 
 server:
