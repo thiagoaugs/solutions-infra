@@ -20,3 +20,12 @@ datasources:
     jsonData:
       implementation: prometheus
       handleGrafanaManagedAlerts: false
+  # Logs dos contêineres (Explorar › Loki, ou o painel "Visão geral"). Rótulos: servico, ambiente, stream
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000

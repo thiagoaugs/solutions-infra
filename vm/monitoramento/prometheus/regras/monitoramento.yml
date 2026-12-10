@@ -11,7 +11,7 @@ groups:
           resumo: "Monitoramento vivo"
 
       - alert: ColetorForaDoAr
-        expr: up{job=~"vm|conteineres|caddy|alertmanager|grafana"} == 0
+        expr: up{job=~"vm|conteineres|caddy|alertmanager|grafana|loki|alloy"} == 0
         for: 10m
         labels: { severidade: aviso }
         annotations:

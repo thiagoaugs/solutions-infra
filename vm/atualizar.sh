@@ -131,7 +131,7 @@ fi
 # Monitoramento: senha do Grafana (gerada uma vez; usuário admin), alvos e canal dos alertas (vm/monitoramento.sh)
 if ! grep -q '^GRAFANA_SENHA=.' "$ENV"; then definir GRAFANA_SENHA "$(openssl rand -hex 12)"; fi
 bash "$VMDIR/monitoramento.sh"
-MONITOR=(prometheus alertmanager grafana node-exporter cadvisor blackbox postgres-exporter)
+MONITOR=(prometheus alertmanager grafana node-exporter cadvisor blackbox postgres-exporter loki alloy)
 SUBIR+=("${MONITOR[@]}")
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
@@ -147,8 +147,8 @@ if [[ "$(estado_caddy)" != "$CADDY_ANTES" ]]; then
 fi
 # Pastas montadas: os contêineres já veem os arquivos novos, mas só os releem ao reiniciar
 if [[ "$(estado_monitor)" != "$MONITOR_ANTES" ]]; then
-  echo "==> configuração do monitoramento mudou: reiniciando prometheus, alertmanager, blackbox e grafana"
-  docker compose restart prometheus alertmanager blackbox grafana
+  echo "==> configuração do monitoramento mudou: reiniciando prometheus, alertmanager, blackbox, grafana, loki e alloy"
+  docker compose restart prometheus alertmanager blackbox grafana loki alloy
 fi
 
 # Versões (tags v1.2.3, na produção): guarda as 3 mais novas de cada app para voltar (vm.sh <ambiente> voltar)

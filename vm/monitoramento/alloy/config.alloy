@@ -1,0 +1,43 @@
+// Alloy da VM (vm/compose.monitoramento.yml): lê os logs de todos os contêineres do compose pela API do Docker (socket
+// só leitura) e manda para o Loki. Cada linha ganha os rótulos "servico" (nome no compose: roots-api, keycloak...)
+// e "ambiente" (homologacao | producao). A posição de leitura fica no volume alloy-dados (reiniciar não duplica).
+
+discovery.docker "conteineres" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "30s"
+}
+
+discovery.relabel "conteineres" {
+  targets = discovery.docker.conteineres.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "servico"
+  }
+  // só contêineres do compose (avulsos, como os do docker run do atualizar.sh, ficam de fora)
+  rule {
+    source_labels = ["servico"]
+    regex         = ".+"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+}
+
+loki.source.docker "conteineres" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.conteineres.output
+  forward_to       = [loki.write.loki.receiver]
+  refresh_interval = "30s"
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+  external_labels = {
+    ambiente = sys.env("AMBIENTE"),
+  }
+}
