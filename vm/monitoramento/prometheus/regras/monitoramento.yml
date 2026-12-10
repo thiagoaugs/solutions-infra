@@ -1,0 +1,33 @@
+# Alertas sobre o próprio monitoramento.
+groups:
+  - name: monitoramento
+    rules:
+      # Sempre disparado: é o "estou vivo" que o Alertmanager manda a cada minuto para o heartbeat externo
+      # (ALERTA_HEARTBEAT_URL no vm/.env). Se a VM cair, o heartbeat para de chegar e o serviço externo avisa.
+      - alert: Heartbeat
+        expr: vector(1)
+        labels: { severidade: heartbeat }
+        annotations:
+          resumo: "Monitoramento vivo"
+
+      - alert: ColetorForaDoAr
+        expr: up{job=~"vm|conteineres|caddy|alertmanager|grafana"} == 0
+        for: 10m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Coleta de {{ $labels.job }} parada há 10 min"
+          descricao: "Sem essas métricas, alertas que dependem delas ficam cegos. bash vm/vm.sh <ambiente> logs {{ $labels.job }}."
+
+      - alert: AlertaSemEnvio
+        expr: increase(alertmanager_notifications_failed_total{integration!="webhook"}[15m]) > 0
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "O Alertmanager falhou ao mandar {{ $value | printf \"%.0f\" }} alerta(s) pelo {{ $labels.integration }}"
+          descricao: "Token ou chat do Telegram errado (vm/.env) ou sem saída para a internet. Logs: bash vm/vm.sh <ambiente> logs alertmanager."
+
+      - alert: PrometheusRegraComErro
+        expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Regra de alerta falhando no grupo {{ $labels.rule_group }}"
+          descricao: "Algum alerta não está sendo avaliado. Veja os logs do prometheus."

@@ -1,0 +1,14 @@
+# Testes de fora para dentro (job "https" do prometheus.yml): GET no endereço público, esperando 2xx com HTTPS
+# válido. O certificado é conferido de verdade (alerta CertificadoVencendo usa a data de validade dele).
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      valid_status_codes: []   # vazio = qualquer 2xx
+      follow_redirects: true
+      fail_if_not_ssl: true
+      preferred_ip_protocol: ip4
+      headers:
+        User-Agent: solutions-monitoramento

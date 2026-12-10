@@ -1,0 +1,75 @@
+# Prometheus da VM (vm/compose.monitoramento.yml). Tudo pela rede interna do compose, pelo nome do serviço.
+# Serviço que não existe no ambiente (ex.: postgres na produção) só aparece como alvo fora do ar se for de app;
+# por isso o postgres-exporter aponta para o banco certo em cada VM, e não o contêiner "postgres".
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    ambiente: ${AMBIENTE}   # homologacao | producao (vai nos alertas)
+
+rule_files:
+  - /etc/prometheus/regras/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # ---------------------------------------------------------------- a própria pilha de monitoramento
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]
+  - job_name: grafana
+    static_configs: [{ targets: ["grafana:3000"] }]
+
+  # ---------------------------------------------------------------- VM e contêineres
+  - job_name: vm
+    static_configs: [{ targets: ["node-exporter:9100"], labels: { instance: vm } }]
+  - job_name: conteineres
+    scrape_interval: 30s
+    static_configs: [{ targets: ["cadvisor:8080"] }]
+    metric_relabel_configs:
+      # rótulo curto com o serviço do compose (roots-api, keycloak...) e só os contêineres do projeto
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: servico
+      - source_labels: [servico]
+        regex: ""
+        action: drop
+      - regex: container_label_com_docker_compose_service|id|image
+        action: labeldrop
+
+  # ---------------------------------------------------------------- apps
+  - job_name: apis
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["roots-api:8080"]
+        labels: { app: roots-api }
+      - targets: ["swell-api:8080"]
+        labels: { app: swell-api }
+  - job_name: keycloak
+    # interface de gerenciamento do Keycloak (KC_METRICS_ENABLED no vm/keycloak.Dockerfile)
+    static_configs: [{ targets: ["keycloak:9000"], labels: { app: keycloak } }]
+  - job_name: caddy
+    # entrada da VM: requisições e erros por endereço (bloco :2020 do vm/Caddyfile, só na rede interna)
+    static_configs: [{ targets: ["caddy:2020"], labels: { app: caddy } }]
+  - job_name: banco
+    static_configs: [{ targets: ["postgres-exporter:9187"], labels: { app: postgres } }]
+
+  # ---------------------------------------------------------------- de fora para dentro (blackbox)
+  # Endereços públicos do ambiente: monitoramento-gerado/prometheus/alvos-https.yml (vm/atualizar.sh). Os nomes
+  # resolvem para o próprio Caddy dentro da VM (aliases no compose.yml): testa HTTPS, certificado, Caddy e app.
+  # Queda da VM inteira, DNS ou firewall: o aviso vem de fora (heartbeat, docs/observabilidade.md).
+  - job_name: https
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    file_sd_configs:
+      - files: ["/etc/prometheus-gerado/alvos-https.yml"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

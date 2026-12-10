@@ -1,0 +1,12 @@
+# Painéis versionados em monitoramento/grafana/paineis/*.json (pasta "Solutions"). Mudança feita na tela não é
+# salva: exporte o JSON (Compartilhar › Exportar) e grave no repositório.
+apiVersion: 1
+providers:
+  - name: solutions
+    folder: Solutions
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/paineis

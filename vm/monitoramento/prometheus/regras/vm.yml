@@ -1,0 +1,74 @@
+# Alertas da VM (node-exporter). severidade: critico (age já) | aviso (olhar no dia).
+# resumo e descricao vão na mensagem do Telegram (monitoramento/alertmanager/telegram.tmpl).
+groups:
+  - name: vm
+    rules:
+      - alert: VMCpuAlta
+        expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
+        for: 15m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "CPU da VM em {{ $value | printf \"%.0f\" }}% há 15 min"
+          descricao: "A e2 tem CPU compartilhada: uso alto contínuo deixa tudo lento. Veja no Grafana qual contêiner está consumindo."
+
+      - alert: VMMemoriaAcabando
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 10
+        for: 5m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "Só {{ $value | printf \"%.0f\" }}% de memória livre na VM"
+          descricao: "Perto disso o kernel começa a matar processos (OOM). Veja a memória por contêiner no Grafana."
+
+      - alert: VMMemoriaAlta
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 20
+        for: 15m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Memória livre da VM em {{ $value | printf \"%.0f\" }}% há 15 min"
+          descricao: "Ainda funciona, mas com pouca folga. Se for constante, vale trocar o tipo da máquina (vm/<ambiente>.env)."
+
+      - alert: VMTrocaAlta
+        expr: 100 * (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) > 60 and node_memory_SwapTotal_bytes > 0
+        for: 30m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $value | printf \"%.0f\" }}% da memória de troca em uso"
+          descricao: "Troca muito usada deixa as apps lentas (foi o que aconteceu na e2-micro). Hora de uma máquina maior."
+
+      - alert: VMProcessoMortoPorFaltaDeMemoria
+        expr: increase(node_vmstat_oom_kill[10m]) > 0
+        labels: { severidade: critico }
+        annotations:
+          resumo: "O kernel matou {{ $value | printf \"%.0f\" }} processo(s) por falta de memória"
+          descricao: "OOM na VM ou no limite de um contêiner (mem_limit). Veja quais contêineres reiniciaram no Grafana."
+
+      - alert: VMDiscoAcabando
+        expr: 100 * node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 8
+        for: 5m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "Só {{ $value | printf \"%.0f\" }}% de disco livre na VM"
+          descricao: "Disco cheio para o banco e o Docker. Liberar: docker image prune -a / docker system df (vm.sh <ambiente> ssh)."
+
+      - alert: VMDiscoAlto
+        expr: 100 * node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 20
+        for: 30m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Disco da VM com {{ $value | printf \"%.0f\" }}% livre"
+          descricao: "Imagens antigas, logs ou o banco crescendo. docker system df mostra o que ocupa."
+
+      - alert: VMDiscoEnchendoRapido
+        expr: predict_linear(node_filesystem_avail_bytes{mountpoint="/"}[6h], 24 * 3600) < 0
+        for: 1h
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "No ritmo das últimas 6 h, o disco da VM enche em menos de 24 h"
+          descricao: "Algo está gravando muito (logs, uploads, banco). Veja docker system df e o tamanho dos bancos no Grafana."
+
+      - alert: VMReiniciou
+        expr: time() - node_boot_time_seconds < 600
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "A VM ligou há {{ $value | humanizeDuration }}"
+          descricao: "Reinício (manutenção do Google, atualização, falha ou alguém desligou). As apps sobem sozinhas: confira se todas voltaram."

@@ -11,6 +11,8 @@ RUN sed -i 's/\${REALM_/${ROOTS_REALM_/g' /realms/realm-roots.json \
 FROM quay.io/keycloak/keycloak:26.0.7 AS builder
 ENV KC_DB=postgres \
     KC_HEALTH_ENABLED=true \
+    # métricas em :9000/metrics (interface de gerenciamento, só na rede interna): job "keycloak" do Prometheus
+    KC_METRICS_ENABLED=true \
     KC_CACHE=local
 RUN /opt/keycloak/bin/kc.sh build
 

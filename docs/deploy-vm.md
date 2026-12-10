@@ -32,6 +32,7 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
 | `painel` | **Dozzle**: lista dos contêineres, logs ao vivo com busca, CPU e memória, em `painel.hml.DOMINIO`, com login (só visualização). **Só na homologação** |
 | `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
+| `prometheus`, `alertmanager`, `grafana` + coletores | **observabilidade**: métricas, alertas no Telegram e painéis em `monitor.hml.DOMINIO` / `monitor.DOMINIO` (`vm/compose.monitoramento.yml`). Ver [observabilidade.md](observabilidade.md) |
 
 O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
 que entra por cima: na homologação, `vm/compose.postgres.yml` (o contêiner `postgres`); na produção,
@@ -74,6 +75,7 @@ hml         A   <IP da homologação>        @       A   <IP da produção>     
 roots.hml   A   <IP da homologação>        roots   A   <IP da produção>
 swell.hml   A   <IP da homologação>        swell   A   <IP da produção>
 auth.hml    A   <IP da homologação>        auth    A   <IP da produção>
+monitor.hml A   <IP da homologação>        monitor A   <IP da produção>      (Grafana)
 painel.hml  A   <IP da homologação>        (painel: só na homologação)
 ```
 

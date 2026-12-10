@@ -40,7 +40,8 @@ vm/                           ambientes em uso: VMs com docker compose (ver docs
   vm.sh                       comandos no Cloud Shell: criar, dns, instalar, status, voltar, backup...
   publicar.sh                 roda no GitHub Actions: build da imagem, envio por SSH e subida
   compose.yml, compose.postgres.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile, site.Dockerfile
-  inicializar.sh, instalar.sh, atualizar.sh, bancos.sh, backup.sh   rodam na VM
+  compose.monitoramento.yml, monitoramento/   Prometheus, Alertmanager (Telegram) e Grafana (ver docs/observabilidade.md)
+  inicializar.sh, instalar.sh, atualizar.sh, monitoramento.sh, bancos.sh, backup.sh   rodam na VM
 gcp/                          Cloud Run (fora de uso)
   ambientes/<produto>-<ambiente>.env   configuração de cada projeto (swell|roots × homologacao|producao)
   ambiente.sh                 carrega produto e ambiente (obrigatórios; produção pede confirmação no terminal)
@@ -60,6 +61,7 @@ keycloak/
 docs/
   deploy-vm.md
   deploy-gcp.md
+  observabilidade.md          métricas, alertas e painéis
 ```
 
 ## Uso rápido
