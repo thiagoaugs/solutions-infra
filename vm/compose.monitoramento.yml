@@ -8,11 +8,13 @@
 #   cadvisor            os contêineres: CPU e memória de cada um contra o limite, reinícios
 #   blackbox            de fora para dentro: os endereços públicos respondem? certificado HTTPS vencendo?
 #   postgres-exporter   o banco (contêiner na homologação, Cloud SQL na produção): no ar, conexões, tamanho
+#   loki                guarda os logs dos contêineres por 7 dias (busca e gráficos no Grafana)
+#   alloy               lê os logs de cada contêiner pelo Docker (socket só leitura) e manda para o Loki
 # As APIs (/actuator/prometheus) e o Keycloak (:9000/metrics) expõem as próprias métricas, só na rede interna.
 #
 # Nada aqui publica portas: só o Grafana aparece, pelo Caddy. Prometheus e Alertmanager se veem pelo Grafana.
 # Pastas montadas inteiras (não arquivos): o git pull troca os arquivos e o atualizar.sh reinicia o que mudou.
-# Memória (tetos; uso medido bem abaixo): ~700 MB somados, ~300 MB de uso real. Na e2-small da homologação cabe com
+# Memória (tetos; uso medido bem abaixo): ~1,1 GB somados, ~400 MB de uso real (docs/observabilidade.md). Na e2-small da homologação cabe com
 # as apps (~910 MB) dentro dos 2 GB; a retenção curta e a coleta a cada 30 s mantêm o Prometheus pequeno.
 
 x-monitor: &monitor
@@ -140,7 +142,35 @@ services:
     command: ["--no-collector.wal"]
     mem_limit: 48m
 
+  loki:
+    <<: *monitor
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoramento/loki:/etc/loki:ro
+      - loki-dados:/loki
+    mem_limit: 256m
+
+  alloy:
+    <<: *monitor
+    image: grafana/alloy:v1.22.1
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345   # interface e métricas do Alloy, só na rede interna
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      AMBIENTE: ${AMBIENTE}
+    volumes:
+      - ./monitoramento/alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-dados:/var/lib/alloy/data
+    mem_limit: 160m
+
 volumes:
   prometheus-dados:
   alertmanager-dados:
   grafana-dados:
+  loki-dados:
+  alloy-dados:

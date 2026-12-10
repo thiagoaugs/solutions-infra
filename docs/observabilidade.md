@@ -1,6 +1,6 @@
-# Observabilidade: métricas, alertas e painéis
+# Observabilidade: métricas, logs, alertas e painéis
 
-Cada VM (homologação e produção) monitora a si mesma com **Prometheus**, **Alertmanager** e **Grafana**, no mesmo
+Cada VM (homologação e produção) monitora a si mesma com **Prometheus**, **Loki**, **Alertmanager** e **Grafana**, no mesmo
 docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no **Telegram**.
 
 ```
@@ -10,6 +10,7 @@ docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no *
                     │   node-exporter (VM) ◀─┤  cadvisor (contêineres)  blackbox (HTTPS)     │
                     │   roots-api / swell-api /actuator/prometheus   keycloak :9000/metrics  │
                     │   postgres-exporter (contêiner na homologação, Cloud SQL na produção)  │
+                    │   logs: contêineres ──▶ Alloy ──▶ Loki (7 dias) ◀── Grafana            │
                     └──────────────────────────────────────────── heartbeat ──▶ healthchecks.io
 ```
 
@@ -18,6 +19,7 @@ docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no *
 | Painéis | `https://monitor.hml.DOMINIO` / `https://monitor.DOMINIO`, usuário `admin`, senha `GRAFANA_SENHA` do `vm/.env` |
 | Alertas ativos e silêncios | no Grafana: menu **Alertas › Alertmanager** (ou o painel "Situação agora") |
 | Regras de alerta | `vm/monitoramento/prometheus/regras/*.yml` (VM, contêineres, apps, o próprio monitoramento) |
+| Logs | no Grafana: **Explorar › Loki** (ex.: `{servico="roots-api"} |= "pedido"`) ou a seção "Logs" do painel |
 | Painel "Visão geral" | `vm/monitoramento/grafana/paineis/visao-geral.json` |
 | Configuração gerada na VM | `vm/monitoramento-gerado/` (fora do git; o `vm/monitoramento.sh` escreve a cada `atualizar`) |
 
@@ -77,6 +79,25 @@ pela tela de perfil do Grafana.
 O alerta mais grave cala o mais leve sobre a mesma coisa (ex.: `EnderecoForaDoAr` cala `EnderecoLento`).
 Silenciar durante uma manutenção: Grafana › Alertas › Silêncios (escolha a fonte Alertmanager).
 
+## Logs (Loki)
+
+O **Alloy** lê o log de cada contêiner do compose pela API do Docker (socket só leitura) e manda para o **Loki**,
+que guarda **7 dias** (`vm/monitoramento/loki/loki.yml`, `retention_period`) nos dois ambientes. Rótulos de cada
+linha: `servico` (nome no compose), `ambiente` e `stream` (stdout/stderr); o Loki ainda detecta o nível pelo
+conteúdo (`detected_level`: error, warn, info...).
+
+Exemplos no Explorar (fonte Loki):
+
+```
+{servico="swell-api"} |= "Exception"                                    linhas com Exception na API do Swell
+{servico=~"roots-api|swell-api"} | detected_level="error"               só os erros das APIs
+sum by (servico) (count_over_time({servico=~".+"} | detected_level="error" [5m]))   erros por serviço
+```
+
+**Produção e dados de clientes**: os logs da produção têm dados de clientes (nomes, e-mails, pedidos). Eles ficam
+só no disco da VM, por 7 dias, e só quem tem a senha do Grafana vê. Ao passar a senha adiante, lembre disso; para
+guardar menos tempo, diminua o `retention_period`. O Dozzle (painel de logs ao vivo) continua só na homologação.
+
 ## Mudar alguma coisa
 
 - **Regra nova ou limite diferente**: edite `vm/monitoramento/prometheus/regras/*.yml`, publique (push na main /
@@ -89,10 +110,10 @@ Silenciar durante uma manutenção: Grafana › Alertas › Silêncios (escolha 
 
 ## Custo de recursos
 
-Medido localmente com a pilha inteira: ~220 MB de memória (Grafana ~95, Prometheus ~60, o resto < 20 cada).
-Tetos (`mem_limit`) somam ~740 MB. Na `e2-small` da homologação (2 GB, apps ~910 MB) cabe com folga pequena: se
+Medido localmente com a pilha inteira: ~310 MB de memória (Grafana ~95, Prometheus ~60, Loki ~50, Alloy ~45, o
+resto < 20 cada). Tetos (`mem_limit`) somam ~1,1 GB. Na `e2-small` da homologação (2 GB, apps ~910 MB) cabe com folga pequena: se
 `VMMemoriaAlta` aparecer com frequência, a saída é a `e2-medium`. Disco: o Prometheus guarda 15 dias ou 2 GB, o que
-vier primeiro.
+vier primeiro; o Loki, 7 dias (com o movimento atual, poucas centenas de MB).
 
 As APIs mandam o tempo de resposta em 8 faixas fixas (50 ms a 10 s, `management.metrics.distribution.slo` no
 `application.yml` de cada uma), o bastante para o p95 e barato para o Prometheus.

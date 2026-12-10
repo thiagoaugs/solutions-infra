@@ -1,0 +1,59 @@
+# Loki da VM (vm/compose.monitoramento.yml): guarda os logs dos contêineres que o Alloy manda. Um processo só, dados
+# no disco da VM (volume loki-dados). Só na rede interna: o Grafana consulta em http://loki:3100.
+# Retenção de 7 dias nos dois ambientes: na produção os logs têm dados de clientes (ver docs/observabilidade.md).
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  instance_addr: 127.0.0.1
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: "2026-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 168h        # 7 dias
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  max_query_series: 1000
+  # nível de cada linha (error, warn, info...) descoberto pelo conteúdo: filtro "detected_level" no Grafana
+  discover_log_levels: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 32
+
+pattern_ingester:
+  enabled: false
+
+analytics:
+  reporting_enabled: false
