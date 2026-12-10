@@ -1,0 +1,29 @@
+# Alertas dos contêineres (cAdvisor). O rótulo "servico" é o nome no compose (roots-api, keycloak, postgres...).
+groups:
+  - name: conteineres
+    rules:
+      - alert: ConteinerMemoriaNoLimite
+        expr: |
+          100 * max by (servico) (container_memory_working_set_bytes{servico!=""})
+            / max by (servico) (container_spec_memory_limit_bytes{servico!=""} > 0) > 90
+        for: 10m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $labels.servico }} usando {{ $value | printf \"%.0f\" }}% do limite de memória"
+          descricao: "Passando do mem_limit (vm/compose*.yml) o contêiner é morto e reinicia. Vazamento ou limite apertado demais."
+
+      - alert: ConteinerReiniciando
+        # cada reinício (queda, OOM ou publicação) muda a hora de início; 3 em 15 min = em loop
+        expr: changes(container_start_time_seconds{servico!=""}[15m]) >= 3
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.servico }} reiniciou {{ $value | printf \"%.0f\" }} vezes em 15 min"
+          descricao: "Contêiner em loop de reinício. Logs: bash vm/vm.sh <ambiente> logs {{ $labels.servico }} (ou o painel na homologação)."
+
+      - alert: ConteinerCpuAlta
+        expr: sum by (servico) (rate(container_cpu_usage_seconds_total{servico!=""}[5m])) > 0.9
+        for: 15m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $labels.servico }} usando {{ $value | humanizePercentage }} de um núcleo há 15 min"
+          descricao: "Uso alto e contínuo de CPU num contêiner só: laço, consulta pesada ou carga real."

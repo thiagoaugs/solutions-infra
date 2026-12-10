@@ -17,3 +17,5 @@ tmp/
 # gerados na VM pelo vm/atualizar.sh: login do painel (Dozzle) e endereços ativos do Caddy
 vm/painel/
 vm/caddy-ativos/
+# gerado na VM pelo vm/monitoramento.sh: alvos do blackbox e canal dos alertas (com o token do Telegram)
+vm/monitoramento-gerado/

@@ -1,0 +1,10 @@
+{{/* Mensagem do Telegram (parse_mode HTML). Usada pelo alertmanager.yml que o vm/monitoramento.sh gera. */}}
+{{ define "solutions.telegram" -}}
+{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severidade "critico" }}🔴{{ else }}🟠{{ end }}{{ else }}✅{{ end }} <b>{{ .CommonLabels.alertname | html }}</b> · {{ .CommonLabels.ambiente | html }}{{ if eq .Status "resolved" }} · resolvido{{ end }}
+{{ range .Alerts }}
+{{ if eq .Status "firing" }}•{{ else }}✓{{ end }} {{ .Annotations.resumo | html }}
+{{- if and (eq .Status "firing") .Annotations.descricao }}
+<i>{{ .Annotations.descricao | html }}</i>
+{{- end }}
+{{ end }}
+{{- end }}

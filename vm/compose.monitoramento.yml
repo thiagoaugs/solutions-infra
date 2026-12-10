@@ -1,0 +1,146 @@
+# OBSERVABILIDADE: métricas, alertas e painéis, por cima do compose.yml nos dois ambientes (o atualizar.sh acrescenta
+# este arquivo ao COMPOSE_FILE do .env). Cada VM monitora a si mesma. Detalhes: docs/observabilidade.md.
+#
+#   prometheus          coleta as métricas a cada 30 s e avalia as regras de alerta (monitoramento/regras/)
+#   alertmanager        agrupa os alertas e manda no Telegram (configuração gerada pelo atualizar.sh a partir do .env)
+#   grafana             painéis, em https://HOST_MONITOR (monitor.hml.DOMINIO / monitor.DOMINIO), com login
+#   node-exporter       a VM: CPU, memória, troca, disco, reinícios
+#   cadvisor            os contêineres: CPU e memória de cada um contra o limite, reinícios
+#   blackbox            de fora para dentro: os endereços públicos respondem? certificado HTTPS vencendo?
+#   postgres-exporter   o banco (contêiner na homologação, Cloud SQL na produção): no ar, conexões, tamanho
+# As APIs (/actuator/prometheus) e o Keycloak (:9000/metrics) expõem as próprias métricas, só na rede interna.
+#
+# Nada aqui publica portas: só o Grafana aparece, pelo Caddy. Prometheus e Alertmanager se veem pelo Grafana.
+# Pastas montadas inteiras (não arquivos): o git pull troca os arquivos e o atualizar.sh reinicia o que mudou.
+# Memória (tetos; uso medido bem abaixo): ~700 MB somados, ~300 MB de uso real. Na e2-small da homologação cabe com
+# as apps (~910 MB) dentro dos 2 GB; a retenção curta e a coleta a cada 30 s mantêm o Prometheus pequeno.
+
+x-monitor: &monitor
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: { max-size: 5m, max-file: "2" }
+
+services:
+  prometheus:
+    <<: *monitor
+    image: prom/prometheus:v3.4.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # o que vier primeiro: 15 dias ou 2 GB (o disco da homologação tem 30 GB, o da produção 20 GB)
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      # ${AMBIENTE} nos external_labels do prometheus.yml (o alerta diz de qual VM veio)
+      - --enable-feature=expand-external-labels
+      - --web.enable-lifecycle
+    environment:
+      AMBIENTE: ${AMBIENTE:?rode vm/atualizar.sh}
+    volumes:
+      - ./monitoramento/prometheus:/etc/prometheus:ro
+      - ./monitoramento-gerado/prometheus:/etc/prometheus-gerado:ro   # alvos com os endereços do ambiente
+      - prometheus-dados:/prometheus
+    mem_limit: 256m
+
+  alertmanager:
+    <<: *monitor
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager-gerado/alertmanager.yml
+      - --storage.path=/alertmanager
+      # um nó só: sem o "cluster" (que escutaria na porta 9094)
+      - --cluster.listen-address=
+    volumes:
+      - ./monitoramento/alertmanager:/etc/alertmanager:ro                 # modelos das mensagens
+      - ./monitoramento-gerado/alertmanager:/etc/alertmanager-gerado:ro   # canal (Telegram): gerado, com o token
+      - alertmanager-dados:/alertmanager
+    mem_limit: 48m
+
+  grafana:
+    <<: *monitor
+    image: grafana/grafana-oss:12.0.2
+    environment:
+      GF_SERVER_ROOT_URL: https://${HOST_MONITOR:?rode vm/atualizar.sh}
+      GF_SECURITY_ADMIN_USER: admin
+      # vale só na 1ª subida (depois fica no banco do Grafana): trocar pela tela de perfil ou pelo grafana-cli
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_SENHA:?rode vm/atualizar.sh}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_USERS_DEFAULT_LANGUAGE: pt-BR
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: America/Sao_Paulo
+      # os alertas são do Prometheus/Alertmanager (versionados no git), não do Grafana
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      AMBIENTE: ${AMBIENTE}
+    volumes:
+      - ./monitoramento/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoramento/grafana/paineis:/etc/grafana/paineis:ro
+      - grafana-dados:/var/lib/grafana
+    mem_limit: 192m
+
+  node-exporter:
+    <<: *monitor
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+      # só os discos de verdade (sem as camadas do Docker nem os sistemas virtuais)
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containerd/.+)($$|/)
+      - --collector.filesystem.fs-types-exclude=^(overlay|tmpfs|squashfs|nsfs|proc|sysfs|cgroup2?|autofs)$$
+      # a rede do contêiner não é a da VM: tráfego por contêiner vem do cAdvisor
+      - --no-collector.netdev
+      - --no-collector.netstat
+    # processos e memória da VM inteira (o /proc da VM)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 32m
+
+  cadvisor:
+    <<: *monitor
+    image: ghcr.io/google/cadvisor:v0.61.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      # só o nome do serviço do compose vira rótulo (roots-api, keycloak...)
+      - --whitelisted_container_labels=com.docker.compose.service
+      # menos métricas = menos memória aqui e no Prometheus
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,referenced_memory,resctrl,sched,tcp,udp,process,disk,diskIO
+    privileged: true
+    devices: ["/dev/kmsg"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 128m
+
+  blackbox:
+    <<: *monitor
+    image: prom/blackbox-exporter:v0.26.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./monitoramento/blackbox:/etc/blackbox:ro
+    mem_limit: 32m
+
+  postgres-exporter:
+    <<: *monitor
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      # usuário postgres: na homologação, o do contêiner; na produção, o do Cloud SQL (mesma PG_SENHA, vm/bancos.sh)
+      DATA_SOURCE_URI: ${DB_HOST:-postgres}:5432/postgres?sslmode=${PG_SSLMODE:-disable}
+      DATA_SOURCE_USER: postgres
+      DATA_SOURCE_PASS: ${PG_SENHA}
+    command: ["--no-collector.wal"]
+    mem_limit: 48m
+
+volumes:
+  prometheus-dados:
+  alertmanager-dados:
+  grafana-dados:

@@ -1,6 +1,18 @@
 # Entrada única da VM: HTTPS automático (Let's Encrypt) e roteamento por endereço.
 # Em cada produto, /api/ vai para a API e o resto para o contêiner do front (landing na raiz, app em /app/).
-# HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX e HOST_PAINEL vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+# HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX, HOST_MONITOR e HOST_PAINEL vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+
+# Métricas por endereço (requisições, status, tempo) para o Prometheus (vm/compose.monitoramento.yml)
+{
+	servers {
+		metrics
+	}
+}
+
+# Métricas do Caddy só na rede interna do compose (a porta 2020 não é publicada): job "caddy" do Prometheus
+http://:2020 {
+	metrics
+}
 
 {$HOST_ROOTS} {
 	encode gzip
@@ -30,6 +42,12 @@
 # Site institucional da Flex (repositório site-flexSolutions, vm/site.Dockerfile) na raiz do domínio do ambiente
 {$HOST_FLEX} {
 	reverse_proxy flex-site:80
+}
+
+# Grafana: painéis e alertas (vm/compose.monitoramento.yml; o login é dele). Nos dois ambientes.
+{$HOST_MONITOR} {
+	encode gzip
+	reverse_proxy grafana:3000
 }
 
 # Endereços que só existem em alguns ambientes (o vm/atualizar.sh copia para vm/caddy-ativos/): hoje, o painel dos

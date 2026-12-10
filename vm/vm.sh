@@ -52,6 +52,7 @@ enderecos() {
   echo "Swell:    https://swell.$s"
   echo "Keycloak: https://auth.$s   (realms roots e praia)"
   echo "Flex:     https://$s   (site institucional)"
+  echo "Grafana:  https://monitor.$s   (métricas e alertas, com login)"
   if [[ "$AMBIENTE" != producao ]]; then echo "Painel:   https://painel.$s   (contêineres e logs, com login)"; fi
 }
 # O que a VM lê dos metadados (vm/atualizar.sh e vm/inicializar.sh). Hosts vazios = a VM usa o sslip.io.
@@ -110,7 +111,7 @@ dns() {
   echo "No painel de DNS do domínio $DOMINIO, crie estes registros (tipo A, TTL 3600):"
   # site da Flex na raiz do domínio do ambiente: "hml" na homologação, "@" (o próprio domínio) na produção
   printf '  %-28s A  %s\n' "${SUBDOMINIO:-@}" "$ip"
-  local nomes=(roots swell auth); [[ "$AMBIENTE" != producao ]] && nomes+=(painel)   # painel: só na homologação
+  local nomes=(roots swell auth monitor); [[ "$AMBIENTE" != producao ]] && nomes+=(painel)   # painel: só na homologação
   for n in "${nomes[@]}"; do
     printf '  %-28s A  %s\n' "$n${SUBDOMINIO:+.$SUBDOMINIO}" "$ip"
   done

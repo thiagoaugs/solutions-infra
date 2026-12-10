@@ -14,6 +14,7 @@
 #   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
 #   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO)
 #   https://HOST_PAINEL  painel dos contêineres e logs (Dozzle, com login; só na homologação)
+#   https://HOST_MONITOR Grafana: métricas e alertas (vm/compose.monitoramento.yml, com login; nos dois ambientes)
 # Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-small) são tetos, não reserva
 # (~1,5-2x o medido): um vazamento num contêiner não derruba a VM inteira (1 GB + 2 GB de troca).
 # pull_policy never: as imagens solutions/* são só locais (nunca buscar um homônimo no Docker Hub).
@@ -41,14 +42,16 @@ services:
       HOST_AUTH: ${HOST_AUTH:?rode vm/instalar.sh}
       HOST_FLEX: ${HOST_FLEX:?rode vm/atualizar.sh}
       HOST_PAINEL: ${HOST_PAINEL:?rode vm/atualizar.sh}
+      HOST_MONITOR: ${HOST_MONITOR:?rode vm/atualizar.sh}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-ativos:/etc/caddy/ativos:ro   # vm/atualizar.sh: endereços de cada ambiente (painel.caddy)
       - caddy-dados:/data
     networks:
       default:
-        # As APIs falam com o Keycloak pelo endereço público (o mesmo que vai no token), mas sem sair da VM
-        aliases: ["${HOST_AUTH}"]
+        # As APIs falam com o Keycloak pelo endereço público (o mesmo que vai no token), mas sem sair da VM.
+        # Os outros endereços também resolvem para o Caddy: o blackbox testa HTTPS e apps sem depender do DNS.
+        aliases: ["${HOST_AUTH}", "${HOST_ROOTS}", "${HOST_SWELL}", "${HOST_FLEX}", "${HOST_MONITOR}"]
     mem_limit: 128m
 
   keycloak:

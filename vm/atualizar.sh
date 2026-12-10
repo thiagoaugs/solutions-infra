@@ -23,6 +23,9 @@ AMBIENTE=$(meta attributes/solutions-ambiente); AMBIENTE=${AMBIENTE:-homologacao
 # Guardada antes do git pull (ou herdada da 1ª execução, quando este script se reinicia abaixo).
 estado_caddy() { { cat Caddyfile; cat caddy-ativos/*.caddy 2>/dev/null || true; } | sha256sum; }
 CADDY_ANTES=${CADDY_ANTES_HERDADO:-$(estado_caddy)}
+# Idem o monitoramento (regras, painéis e o que o vm/monitoramento.sh gera): mudou = reinicia os contêineres dele
+estado_monitor() { find monitoramento monitoramento-gerado -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum; }
+MONITOR_ANTES=${MONITOR_ANTES_HERDADO:-$(estado_monitor)}
 SCRIPT_ANTES=$(sha256sum "$VMDIR/atualizar.sh")
 
 # Configuração (este repositório): homologação segue a main; produção, a última tag v* (só o que foi liberado)
@@ -42,7 +45,7 @@ fi
 # (senão uma mudança no compose.yml ou no Caddyfile que dependa dela só funcionaria na publicação seguinte).
 if [[ -z "${ATUALIZAR_REINICIADO:-}" && "$(sha256sum "$VMDIR/atualizar.sh")" != "$SCRIPT_ANTES" ]]; then
   echo "==> atualizar.sh mudou: rodando a versão nova"
-  exec env ATUALIZAR_REINICIADO=1 CADDY_ANTES_HERDADO="$CADDY_ANTES" bash "$VMDIR/atualizar.sh" "$@"
+  exec env ATUALIZAR_REINICIADO=1 CADDY_ANTES_HERDADO="$CADDY_ANTES" MONITOR_ANTES_HERDADO="$MONITOR_ANTES" bash "$VMDIR/atualizar.sh" "$@"
 fi
 # Sem domínio: <ip-com-traços>.sslip.io (DNS público e gratuito que devolve o próprio IP)
 SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.io"
@@ -52,6 +55,7 @@ HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
 HOST_PAINEL="painel.$HOST_FLEX"
+HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml), nos dois ambientes
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
@@ -59,6 +63,7 @@ definir HOST_SWELL "$HOST_SWELL"
 definir HOST_AUTH "$HOST_AUTH"
 definir HOST_FLEX "$HOST_FLEX"
 definir HOST_PAINEL "$HOST_PAINEL"
+definir HOST_MONITOR "$HOST_MONITOR"
 definir FIREBASE_PROJETO "$FIREBASE"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
 # Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
@@ -66,10 +71,12 @@ DB_EXTERNO=$(meta attributes/solutions-db-host)
 if [[ -n "$DB_EXTERNO" ]]; then
   definir DB_HOST "$DB_EXTERNO"
   definir DB_PARAMS "?sslmode=require"
+  definir PG_SSLMODE require
   ARQUIVOS=compose.yml
 else
   definir DB_HOST postgres
   definir DB_PARAMS ""
+  definir PG_SSLMODE disable
   ARQUIVOS=compose.yml:compose.postgres.yml
 fi
 if [[ "$AMBIENTE" == producao ]]; then
@@ -80,6 +87,8 @@ if [[ "$AMBIENTE" == producao ]]; then
 else
   definir DADOS_EXEMPLO true
 fi
+# Monitoramento (Prometheus, Alertmanager, Grafana e coletores) nos dois ambientes: docs/observabilidade.md
+ARQUIVOS+=:compose.monitoramento.yml
 definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
@@ -118,6 +127,11 @@ if [[ "$PAINEL" == sim && -s painel/users.yml ]]; then
   SUBIR+=(painel)
   cp painel.caddy caddy-ativos/painel.caddy
 fi
+# Monitoramento: senha do Grafana (gerada uma vez; usuário admin), alvos e canal dos alertas (vm/monitoramento.sh)
+if ! grep -q '^GRAFANA_SENHA=.' "$ENV"; then definir GRAFANA_SENHA "$(openssl rand -hex 12)"; fi
+bash "$VMDIR/monitoramento.sh"
+MONITOR=(prometheus alertmanager grafana node-exporter cadvisor blackbox postgres-exporter)
+SUBIR+=("${MONITOR[@]}")
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
   else echo "    (sem imagem solutions/$s ainda: publique pelo GitHub Actions)"; fi
@@ -129,6 +143,11 @@ docker compose up -d --no-build "${SUBIR[@]}"
 if [[ "$(estado_caddy)" != "$CADDY_ANTES" ]]; then
   echo "==> configuração do Caddy mudou: recriando o caddy"
   docker compose up -d --no-build --force-recreate caddy
+fi
+# Pastas montadas: os contêineres já veem os arquivos novos, mas só os releem ao reiniciar
+if [[ "$(estado_monitor)" != "$MONITOR_ANTES" ]]; then
+  echo "==> configuração do monitoramento mudou: reiniciando prometheus, alertmanager, blackbox e grafana"
+  docker compose restart prometheus alertmanager blackbox grafana
 fi
 
 # Versões (tags v1.2.3, na produção): guarda as 3 mais novas de cada app para voltar (vm.sh <ambiente> voltar)
@@ -145,5 +164,6 @@ echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
 echo "Keycloak: https://$HOST_AUTH   (realms roots e praia)"
 echo "Flex:     https://$HOST_FLEX"
+echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"
 if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi
 echo "Keycloak e APIs levam alguns minutos para ficar prontos depois de reiniciar."

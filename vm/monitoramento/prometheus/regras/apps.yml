@@ -1,0 +1,94 @@
+# Alertas das apps: APIs (Spring Boot/Micrometer), Keycloak, banco e os endereços públicos (blackbox).
+groups:
+  - name: apps
+    rules:
+      # -------------------------------------------------------------- no ar
+      - alert: AppForaDoAr
+        expr: up{job=~"apis|keycloak|banco"} == 0
+        for: 3m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.app }} não responde há 3 min"
+          descricao: "O Prometheus não alcança {{ $labels.instance }}. Contêiner parado, reiniciando ou travado. Logs: bash vm/vm.sh <ambiente> logs {{ $labels.app }}."
+
+      - alert: EnderecoForaDoAr
+        expr: probe_success{job="https"} == 0
+        for: 3m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.instance }} fora do ar há 3 min"
+          descricao: "O endereço público não respondeu 2xx com HTTPS válido (Caddy, certificado ou a app atrás dele)."
+
+      - alert: EnderecoLento
+        expr: avg_over_time(probe_duration_seconds{job="https"}[10m]) > 3
+        for: 10m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $labels.instance }} levando {{ $value | printf \"%.1f\" }} s para responder"
+          descricao: "Resposta lenta contínua: VM sem folga de CPU/memória ou a app sofrendo. Veja o Grafana."
+
+      - alert: CertificadoVencendo
+        # o Caddy renova sozinho com 30 dias de antecedência: chegar a 14 dias quer dizer que a renovação falhou
+        expr: (probe_ssl_earliest_cert_expiry{job="https"} - time()) / 86400 < 14
+        for: 1h
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Certificado de {{ $labels.instance }} vence em {{ $value | printf \"%.0f\" }} dias"
+          descricao: "O Caddy não conseguiu renovar (DNS mudou? porta 80 bloqueada?). Logs: bash vm/vm.sh <ambiente> logs caddy."
+
+      # -------------------------------------------------------------- APIs
+      - alert: ApiComErros
+        expr: |
+          sum by (app) (rate(http_server_requests_seconds_count{job="apis", status=~"5..", uri!~"/actuator.*"}[5m]))
+            / sum by (app) (rate(http_server_requests_seconds_count{job="apis", uri!~"/actuator.*"}[5m])) > 0.05
+          and sum by (app) (rate(http_server_requests_seconds_count{job="apis", status=~"5..", uri!~"/actuator.*"}[5m])) > 0.02
+        for: 5m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.app }}: {{ $value | humanizePercentage }} das requisições com erro 5xx"
+          descricao: "Mais de 5% de erros no servidor há 5 min. Veja as rotas com erro no Grafana e os logs da API."
+
+      - alert: ApiLenta
+        expr: |
+          histogram_quantile(0.95, sum by (app, le) (rate(http_server_requests_seconds_bucket{job="apis", uri!~"/actuator.*"}[5m]))) > 2
+          and sum by (app) (rate(http_server_requests_seconds_count{job="apis", uri!~"/actuator.*"}[5m])) > 0.05
+        for: 10m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $labels.app }}: 5% das requisições levando mais de {{ $value | printf \"%.1f\" }} s"
+          descricao: "p95 acima de 2 s há 10 min. As telas desistem em 15 s. Rotas mais lentas no Grafana."
+
+      - alert: ApiMemoriaJavaAlta
+        expr: |
+          sum by (app) (jvm_memory_used_bytes{job="apis", area="heap"})
+            / sum by (app) (jvm_memory_max_bytes{job="apis", area="heap"} > 0) > 0.9
+        for: 15m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "{{ $labels.app }}: heap Java em {{ $value | humanizePercentage }} há 15 min"
+          descricao: "Heap quase cheio de forma contínua: o GC trabalha sem parar e a API fica lenta; perto de um OutOfMemory (que reinicia o contêiner)."
+
+      - alert: ApiSemConexaoNoBanco
+        expr: max by (app) (hikaricp_connections_pending{job="apis"}) > 0
+        for: 5m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.app }}: requisições esperando conexão com o banco há 5 min"
+          descricao: "O pool (Hikari) está esgotado: consultas lentas, conexões presas ou banco sem responder."
+
+      # -------------------------------------------------------------- banco
+      - alert: BancoForaDoAr
+        expr: pg_up == 0
+        for: 2m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "PostgreSQL não responde há 2 min"
+          descricao: "Homologação: contêiner postgres. Produção: Cloud SQL (veja o console do GCP; manutenção ou falha)."
+
+      - alert: BancoConexoesAltas
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 10m
+        labels: { severidade: aviso }
+        annotations:
+          resumo: "Banco com {{ $value | humanizePercentage }} das conexões em uso"
+          descricao: "Perto do limite (max_connections), novas conexões são recusadas. Veja os pools no Grafana."
