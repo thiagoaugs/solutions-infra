@@ -1,8 +1,9 @@
 # Observabilidade: métricas, logs, alertas e painéis
 
-Cada VM (homologação e produção) monitora a si mesma com **Prometheus**, **Alertmanager** e **Grafana**, no mesmo
-docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no **Telegram**. Os logs no Grafana
-(**Loki**, `vm/compose.logs.yml`) são **só da produção**: ver [Logs](#logs-loki-só-na-produção).
+A VM da **produção** monitora a si mesma com **Prometheus**, **Alertmanager** e **Grafana**, no mesmo docker compose
+das apps (`vm/compose.monitoramento.yml`), e manda os logs para o Grafana (**Loki**, `vm/compose.logs.yml`). Os
+alertas chegam no **Telegram**. A **homologação não tem monitoramento**: não coube na `e2-small` (ver
+[Custo de recursos](#custo-de-recursos)); lá os logs ficam no painel (Dozzle) e no `vm.sh homologacao logs`.
 
 ```
                     ┌──────────── VM ─────────────────────────────────────────────────────┐
@@ -17,7 +18,7 @@ docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no *
 
 | O quê | Onde |
 |---|---|
-| Painéis | `https://monitor.hml.DOMINIO` / `https://monitor.DOMINIO`, usuário `admin`, senha `GRAFANA_SENHA` do `vm/.env` |
+| Painéis | `https://monitor.DOMINIO`, usuário `admin`, senha `GRAFANA_SENHA` do `vm/.env` |
 | Alertas ativos e silêncios | no Grafana: menu **Alertas › Alertmanager** (ou o painel "Situação agora") |
 | Regras de alerta | `vm/monitoramento/prometheus/regras/*.yml` (VM, contêineres, apps, o próprio monitoramento) |
 | Logs | produção: no Grafana, **Explorar › Loki** (ex.: `{servico="roots-api"} |= "pedido"`) ou a seção "Logs" do painel; homologação: painel (Dozzle) em `painel.hml.DOMINIO` ou `bash vm/vm.sh homologacao logs <serviço>` |
@@ -29,7 +30,7 @@ existem na rede interna do compose (o Caddy só repassa `/api/*` para as APIs).
 
 ## Primeira vez (em cada ambiente)
 
-1. **DNS**: crie o registro `monitor.hml` (homologação) / `monitor` (produção), tipo A, para o IP da VM
+1. **DNS**: crie o registro `monitor` (só na produção), tipo A, para o IP da VM
    (`bash vm/vm.sh <ambiente> dns` lista todos). O HTTPS sai sozinho quando o DNS responder.
 2. **Bot do Telegram**:
    - no Telegram, fale com **@BotFather** → `/newbot` → guarde o token (`123456789:AA...`);
@@ -123,9 +124,11 @@ guardar menos tempo, diminua o `retention_period`. O Dozzle (painel de logs ao v
 Na VM da homologação, depois de 1 dia, a pilha inteira usava ~550 MB (Prometheus ~120, Grafana ~117, Loki ~99,
 Alloy ~80, o resto < 25 cada). Sem Loki e Alloy, ~370 MB (tetos ~700 MB); com eles, na produção, ~550 MB (tetos
 ~1,1 GB). Com as apps (~750-910 MB) a pilha inteira não cabia na `e2-small` (2 GB) da homologação: em dez/2026
-ela foi para a troca e travou (85 MB livres, ~930 MB na troca, a CPU 70-90% do tempo esperando o disco). Por isso a
-homologação ficou sem os logs no Grafana. Se ainda assim `VMMemoriaAlta` aparecer com frequência ou a troca subir,
-a saída é a `e2-medium` (4 GB, ~US$ 12/mês a mais). Disco: o Prometheus guarda 15 dias ou 2 GB, o que vier primeiro;
+ela foi para a troca e travou (85 MB livres, ~930 MB na troca, a CPU 70-90% do tempo esperando o disco). Primeiro a
+homologação ficou sem Loki e Alloy; ainda assim as JVMs continuaram na troca (~600 MB) e a roots-api congelava 1-2
+min a cada GC (Hikari "Thread starvation or clock leap detected", seguido de "Broken pipe"). Por isso a homologação
+ficou **sem monitoramento nenhum** (`MONITORAMENTO` no `vm/atualizar.sh`). Para trazê-lo de volta lá, a saída é a
+`e2-medium` (4 GB, ~US$ 12/mês a mais). Disco: o Prometheus guarda 15 dias ou 2 GB, o que vier primeiro;
 o Loki (produção), 7 dias (com o movimento atual, poucas centenas de MB).
 
 As APIs mandam o tempo de resposta em 8 faixas fixas (50 ms a 10 s, `management.metrics.distribution.slo` no

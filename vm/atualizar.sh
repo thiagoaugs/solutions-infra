@@ -56,7 +56,7 @@ HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
 HOST_PAINEL="painel.$HOST_FLEX"
-HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml), nos dois ambientes
+HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml), só na produção (vm/monitor.caddy)
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
@@ -88,12 +88,15 @@ if [[ "$AMBIENTE" == producao ]]; then
 else
   definir DADOS_EXEMPLO true
 fi
-# Monitoramento (Prometheus, Alertmanager, Grafana e coletores) nos dois ambientes: docs/observabilidade.md
-ARQUIVOS+=:compose.monitoramento.yml
-# Logs no Grafana (Loki + Alloy, compose.logs.yml) SÓ NA PRODUÇÃO: na homologação faltava memória e o Loki caía.
-# Lá os logs ficam no painel (Dozzle) e no vm.sh homologacao logs. O vm/monitoramento.sh lê o LOGS do .env.
-LOGS=nao; [[ "$AMBIENTE" == producao ]] && LOGS=sim
+# Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml) SÓ NA PRODUÇÃO: na
+# e2-small da homologação (2 GB) não cabia junto das apps; as JVMs iam para a troca e a roots-api congelava minutos
+# a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). Lá: painel (Dozzle) e vm.sh homologacao logs.
+# Logs no Grafana (Loki + Alloy, compose.logs.yml): idem, só na produção. O vm/monitoramento.sh lê o LOGS do .env.
+MONITORAMENTO=nao; [[ "$AMBIENTE" == producao ]] && MONITORAMENTO=sim
+LOGS=$MONITORAMENTO
+definir MONITORAMENTO "$MONITORAMENTO"
 definir LOGS "$LOGS"
+[[ "$MONITORAMENTO" == sim ]] && ARQUIVOS+=:compose.monitoramento.yml
 [[ "$LOGS" == sim ]] && ARQUIVOS+=:compose.logs.yml
 definir COMPOSE_FILE "$ARQUIVOS"
 
@@ -133,17 +136,27 @@ if [[ "$PAINEL" == sim && -s painel/users.yml ]]; then
   SUBIR+=(painel)
   cp painel.caddy caddy-ativos/painel.caddy
 fi
-# Monitoramento: senha do Grafana (gerada uma vez; usuário admin), alvos e canal dos alertas (vm/monitoramento.sh)
-if ! grep -q '^GRAFANA_SENHA=.' "$ENV"; then definir GRAFANA_SENHA "$(openssl rand -hex 12)"; fi
-bash "$VMDIR/monitoramento.sh"
 MONITOR=(prometheus alertmanager grafana node-exporter cadvisor blackbox postgres-exporter)
 RELER=(prometheus alertmanager blackbox grafana)   # releem a configuração ao reiniciar
+if [[ "$MONITORAMENTO" == sim ]]; then
+  # senha do Grafana (gerada uma vez; usuário admin), alvos e canal dos alertas (vm/monitoramento.sh)
+  if ! grep -q '^GRAFANA_SENHA=.' "$ENV"; then definir GRAFANA_SENHA "$(openssl rand -hex 12)"; fi
+  bash "$VMDIR/monitoramento.sh"
+  cp monitor.caddy caddy-ativos/monitor.caddy
+else
+  # sem monitoramento: para e remove os contêineres dele, se vieram de antes, e tira o Grafana do Caddy (os volumes
+  # ficam; apagar à mão: docker volume rm solutions_prometheus-dados solutions_alertmanager-dados solutions_grafana-dados)
+  rm -f caddy-ativos/monitor.caddy
+  COMPOSE_FILE="$ARQUIVOS:compose.monitoramento.yml:compose.logs.yml" \
+    docker compose rm -sf "${MONITOR[@]}" >/dev/null 2>&1 || true
+  MONITOR=(); RELER=()
+fi
 if [[ "$LOGS" == sim ]]; then
   MONITOR+=(loki alloy); RELER+=(loki alloy)
 else
   # sem logs: para e remove Loki e Alloy, se vieram de antes (os volumes com os logs ficam; apagar à mão:
   # docker volume rm solutions_loki-dados solutions_alloy-dados)
-  COMPOSE_FILE="$ARQUIVOS:compose.logs.yml" docker compose rm -sf loki alloy >/dev/null 2>&1 || true
+  COMPOSE_FILE="$ARQUIVOS:compose.monitoramento.yml:compose.logs.yml" docker compose rm -sf loki alloy >/dev/null 2>&1 || true
 fi
 SUBIR+=("${MONITOR[@]}")
 for s in "${PEDIDOS[@]}"; do
@@ -159,7 +172,8 @@ if [[ "$(estado_caddy)" != "$CADDY_ANTES" ]]; then
   docker compose up -d --no-build --force-recreate caddy
 fi
 # Pastas montadas: os contêineres já veem os arquivos novos, mas só os releem ao reiniciar
-if [[ "$(estado_monitor)" != "$MONITOR_ANTES" ]]; then
+# (RELER vazio = sem monitoramento: um "docker compose restart" sem serviços reiniciaria tudo)
+if [[ ${#RELER[@]} -gt 0 && "$(estado_monitor)" != "$MONITOR_ANTES" ]]; then
   echo "==> configuração do monitoramento mudou: reiniciando ${RELER[*]}"
   docker compose restart "${RELER[@]}"
 fi
@@ -178,6 +192,6 @@ echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
 echo "Keycloak: https://$HOST_AUTH   (realms roots e praia)"
 echo "Flex:     https://$HOST_FLEX"
-echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"
+if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi
 if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi
 echo "Keycloak e APIs levam alguns minutos para ficar prontos depois de reiniciar."
