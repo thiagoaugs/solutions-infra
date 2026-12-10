@@ -1,8 +1,9 @@
 name: Verificar
 
-# Confere os scripts de infra SEM acessar o GCP (não publica nada): shellcheck + gcp/testes/verificar.sh
-# (sintaxe, ambientes, arquivos do Cloud Run e fluxos do despertador com gcloud simulado).
-# Rode o mesmo no seu computador: bash gcp/testes/verificar.sh
+# Confere a infra das VMs SEM acessar o GCP (não publica nada):
+#   shellcheck + testes/verificar.sh (sintaxe, ambientes, proteção do publicar.sh, realms do Keycloak)
+#   testes/monitoramento.sh (Prometheus, Alertmanager, Telegram, blackbox, Loki e Alloy, nas versões do compose)
+# Rode o mesmo no seu computador: bash testes/verificar.sh && bash testes/monitoramento.sh (este precisa de Docker)
 on:
   push:
     branches: [main]
@@ -15,12 +16,12 @@ permissions:
 jobs:
   verificar:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - name: ShellCheck (erros e avisos)
         run: shellcheck -S warning -x $(git ls-files '*.sh')
-      - name: PyYAML (para validar os arquivos do Cloud Run)
-        run: python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
-      - name: Verificar scripts, ambientes e despertador
-        run: bash gcp/testes/verificar.sh
+      - name: Scripts, ambientes e realms
+        run: bash testes/verificar.sh
+      - name: Monitoramento (configurações e mensagem do Telegram)
+        run: bash testes/monitoramento.sh
