@@ -214,5 +214,6 @@ Cloud SQL da produção ficam: o banco tem proteção contra exclusão (tire no 
 
 ## Cloud Run (antigo)
 
-Os projetos antigos (`swell-homologacao`, `rootz-homologacao` e os de produção) estão com o faturamento desativado.
-Os scripts de `gcp/` continuam no repositório, mas os workflows das apps não usam mais (nem a variável `DEPLOY_GCP`).
+Os projetos antigos (`swell-homologacao` e `rootz-homologacao`; os de produção nunca foram criados) estão com o
+faturamento desativado. Os scripts do Cloud Run e o despertador (hibernação) saíram do repositório em dez/2026: estão
+no histórico do git, se um dia precisar consultar.

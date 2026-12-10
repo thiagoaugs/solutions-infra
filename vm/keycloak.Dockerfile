@@ -1,5 +1,5 @@
-# Keycloak ÚNICO da VM de testes, com os dois realms: roots (Roots) e praia (Swell).
-# Contexto = keycloak/ (vm/compose.yml). Mesma base do keycloak/Dockerfile (Cloud Run, um realm por imagem).
+# Keycloak ÚNICO de cada VM (homologação e produção), com os dois realms: roots (Roots) e praia (Swell).
+# Contexto = keycloak/ (vm/compose.yml).
 # Os dois arquivos de realm usam as mesmas variáveis (${REALM_URL_PUBLICA}...); aqui cada um ganha o prefixo do
 # produto (${ROOTS_REALM_...} e ${SWELL_REALM_...}) para os dois valores conviverem no mesmo contêiner.
 

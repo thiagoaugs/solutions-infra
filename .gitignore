@@ -3,7 +3,7 @@
 .vscode/
 *.iml
 
-# chaves e credenciais nunca vão para o repositório (os segredos ficam no Secret Manager de cada projeto)
+# chaves e credenciais nunca vão para o repositório (os segredos ficam só no vm/.env de cada VM)
 *.pem
 *.key
 *.json.key
