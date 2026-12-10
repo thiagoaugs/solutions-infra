@@ -24,7 +24,8 @@ AMBIENTE=$(meta attributes/solutions-ambiente); AMBIENTE=${AMBIENTE:-homologacao
 estado_caddy() { { cat Caddyfile; cat caddy-ativos/*.caddy 2>/dev/null || true; } | sha256sum; }
 CADDY_ANTES=${CADDY_ANTES_HERDADO:-$(estado_caddy)}
 # Idem o monitoramento (regras, painéis e o que o vm/monitoramento.sh gera): mudou = reinicia os contêineres dele
-estado_monitor() { find monitoramento monitoramento-gerado -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum; }
+# (|| true: na 1ª vez as pastas ainda não existem, e o find falhando derrubaria o script pelo pipefail)
+estado_monitor() { { find monitoramento monitoramento-gerado -type f -exec sha256sum {} + 2>/dev/null || true; } | sort | sha256sum; }
 MONITOR_ANTES=${MONITOR_ANTES_HERDADO:-$(estado_monitor)}
 SCRIPT_ANTES=$(sha256sum "$VMDIR/atualizar.sh")
 
