@@ -1,4 +1,5 @@
-# Fontes de dados do Grafana (provisionadas a cada subida; editar aqui, não na tela).
+# Fontes de dados do Grafana (provisionadas a cada subida; editar aqui, não na tela). O vm/monitoramento.sh copia
+# este arquivo para monitoramento-gerado/grafana/datasources/ e acrescenta o Loki onde há logs (LOGS=sim).
 apiVersion: 1
 datasources:
   - name: Prometheus
@@ -20,12 +21,3 @@ datasources:
     jsonData:
       implementation: prometheus
       handleGrafanaManagedAlerts: false
-  # Logs dos contêineres (Explorar › Loki, ou o painel "Visão geral"). Rótulos: servico, ambiente, stream
-  - name: Loki
-    uid: loki
-    type: loki
-    access: proxy
-    url: http://loki:3100
-    editable: false
-    jsonData:
-      maxLines: 1000

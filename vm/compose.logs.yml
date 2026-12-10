@@ -1,0 +1,45 @@
+# LOGS dos contêineres no Grafana, por cima do compose.monitoramento.yml, SÓ NA PRODUÇÃO (o atualizar.sh acrescenta
+# este arquivo ao COMPOSE_FILE quando LOGS=sim). Detalhes: docs/observabilidade.md.
+#
+#   loki                guarda os logs dos contêineres por 7 dias (busca e gráficos no Grafana)
+#   alloy               lê os logs de cada contêiner pelo Docker (socket só leitura) e manda para o Loki
+#
+# Fora da homologação desde dez/2026: lá a memória é curta e o Loki caía; para ver logs, o painel (Dozzle) ou
+# bash vm/vm.sh homologacao logs <serviço>. Memória (tetos): ~420 MB; uso real ~180 MB.
+
+x-monitor: &monitor
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: { max-size: 5m, max-file: "2" }
+
+services:
+  loki:
+    <<: *monitor
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoramento/loki:/etc/loki:ro
+      - loki-dados:/loki
+    mem_limit: 256m
+
+  alloy:
+    <<: *monitor
+    image: grafana/alloy:v1.22.1
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345   # interface e métricas do Alloy, só na rede interna
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      AMBIENTE: ${AMBIENTE}
+    volumes:
+      - ./monitoramento/alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-dados:/var/lib/alloy/data
+    mem_limit: 160m
+
+volumes:
+  loki-dados:
+  alloy-dados:

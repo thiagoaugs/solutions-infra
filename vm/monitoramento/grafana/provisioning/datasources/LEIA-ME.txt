@@ -1,0 +1,3 @@
+Pasta coberta na VM por monitoramento-gerado/grafana/datasources/ (vm/compose.monitoramento.yml): as fontes do
+Grafana são geradas pelo vm/monitoramento.sh a partir de vm/monitoramento/grafana/fontes.yml (+ Loki onde LOGS=sim).
+Este arquivo só mantém a pasta no git: o Docker precisa dela para montar a outra por cima.

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Gera a configuração do monitoramento que depende do ambiente (chamado pelo vm/atualizar.sh, na VM, como root):
 #   monitoramento-gerado/prometheus/alvos-https.yml    endereços públicos que o blackbox testa
+#   monitoramento-gerado/prometheus/alvos-loki.yml, alvos-alloy.yml   coleta do Loki e do Alloy (vazios sem logs)
+#   monitoramento-gerado/grafana/datasources/fontes.yml  fontes do Grafana (monitoramento/grafana/fontes.yml + Loki)
 #   monitoramento-gerado/alertmanager/alertmanager.yml canal dos alertas (Telegram) e heartbeat, com o token
 # Os dois ficam só na VM (fora do git: o repositório é público). Lê do vm/.env:
-#   HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX, HOST_MONITOR, AMBIENTE  (o atualizar.sh preenche)
+#   HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX, HOST_MONITOR, AMBIENTE, LOGS  (o atualizar.sh preenche)
 #   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   (você põe à mão; vazio = alertas só no Grafana). Ver docs/observabilidade.md
 #   ALERTA_HEARTBEAT_URL                   (opcional) URL de ping do healthchecks.io: avisa se a VM inteira cair
 # Uso: bash vm/monitoramento.sh   (o atualizar.sh reinicia o monitoramento se algo mudou)
@@ -13,7 +15,7 @@ ENV="$VMDIR/.env"
 [[ -f "$ENV" ]] || { echo "Falta $ENV" >&2; exit 1; }
 valor() { grep "^$1=" "$ENV" | tail -n 1 | cut -d= -f2- || true; }
 GERADO="$VMDIR/monitoramento-gerado"
-mkdir -p "$GERADO/prometheus" "$GERADO/alertmanager"
+mkdir -p "$GERADO/prometheus" "$GERADO/alertmanager" "$GERADO/grafana/datasources"
 
 gravar() {   # ARQUIVO DONO MODO: grava o stdin no arquivo só se o conteúdo mudou
   local novo; novo="$(cat)"
@@ -52,6 +54,39 @@ gravar "$GERADO/prometheus/alvos-https.yml" 65534 644 <<EOF
     - https://$HOST_MONITOR/api/health
   labels: { produto: monitoramento }
 EOF
+
+# ---------------------------------------------------------------- logs (Loki e Alloy): só onde LOGS=sim
+LOGS=$(valor LOGS)
+for s in loki:3100 alloy:12345; do
+  if [[ "$LOGS" == sim ]]; then
+    printf '# Gerado por vm/monitoramento.sh (%s, LOGS=sim).\n- targets: ["%s"]\n' "$AMBIENTE" "$s"
+  else
+    printf '# Gerado por vm/monitoramento.sh (%s): sem logs neste ambiente (LOGS=%s).\n[]\n' "$AMBIENTE" "$LOGS"
+  fi | gravar "$GERADO/prometheus/alvos-${s%%:*}.yml" 65534 644
+done
+{
+  cat "$VMDIR/monitoramento/grafana/fontes.yml"
+  if [[ "$LOGS" == sim ]]; then
+    cat <<'FIM'
+  # Logs dos contêineres (Explorar › Loki, ou o painel "Visão geral"). Rótulos: servico, ambiente, stream
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+FIM
+  else
+    cat <<'FIM'
+# sem logs neste ambiente (LOGS do vm/.env): tira a fonte Loki, se veio de antes
+deleteDatasources:
+  - name: Loki
+    orgId: 1
+FIM
+  fi
+} | gravar "$GERADO/grafana/datasources/fontes.yml" 472 644
 
 # ---------------------------------------------------------------- alertmanager
 TOKEN=$(valor TELEGRAM_BOT_TOKEN)

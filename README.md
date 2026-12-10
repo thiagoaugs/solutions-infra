@@ -39,7 +39,8 @@ vm/                           ambientes em uso: VMs com docker compose (ver docs
   vm.sh                       comandos no Cloud Shell: criar, dns, instalar, status, voltar, backup...
   publicar.sh                 roda no GitHub Actions: build da imagem, envio por SSH e subida
   compose.yml, compose.postgres.yml, compose.producao.yml, Caddyfile, keycloak.Dockerfile, front.Dockerfile, site.Dockerfile
-  compose.monitoramento.yml, monitoramento/   Prometheus, Loki, Alertmanager (Telegram) e Grafana (ver docs/observabilidade.md)
+  compose.monitoramento.yml, monitoramento/   Prometheus, Alertmanager (Telegram) e Grafana (ver docs/observabilidade.md)
+  compose.logs.yml                            Loki + Alloy: logs no Grafana, só na produção
   inicializar.sh, instalar.sh, atualizar.sh, monitoramento.sh, bancos.sh, backup.sh   rodam na VM
 keycloak/                     realms importados pelo Keycloak da VM (vm/keycloak.Dockerfile)
   realm-praia.json            realm do Swell (sem usuários de teste)

@@ -23,10 +23,11 @@ scrape_configs:
     static_configs: [{ targets: ["alertmanager:9093"] }]
   - job_name: grafana
     static_configs: [{ targets: ["grafana:3000"] }]
+  # logs: só onde o Loki e o Alloy rodam (produção); na homologação os arquivos gerados vêm vazios
   - job_name: loki
-    static_configs: [{ targets: ["loki:3100"] }]
+    file_sd_configs: [{ files: ["/etc/prometheus-gerado/alvos-loki.yml"] }]
   - job_name: alloy
-    static_configs: [{ targets: ["alloy:12345"] }]
+    file_sd_configs: [{ files: ["/etc/prometheus-gerado/alvos-alloy.yml"] }]
 
   # ---------------------------------------------------------------- VM e contêineres
   - job_name: vm
