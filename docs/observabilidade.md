@@ -1,7 +1,8 @@
 # Observabilidade: métricas, logs, alertas e painéis
 
-Cada VM (homologação e produção) monitora a si mesma com **Prometheus**, **Loki**, **Alertmanager** e **Grafana**, no mesmo
-docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no **Telegram**.
+Cada VM (homologação e produção) monitora a si mesma com **Prometheus**, **Alertmanager** e **Grafana**, no mesmo
+docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no **Telegram**. Os logs no Grafana
+(**Loki**, `vm/compose.logs.yml`) são **só da produção**: ver [Logs](#logs-loki-só-na-produção).
 
 ```
                     ┌──────────── VM ─────────────────────────────────────────────────────┐
@@ -10,7 +11,7 @@ docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no *
                     │   node-exporter (VM) ◀─┤  cadvisor (contêineres)  blackbox (HTTPS)     │
                     │   roots-api / swell-api /actuator/prometheus   keycloak :9000/metrics  │
                     │   postgres-exporter (contêiner na homologação, Cloud SQL na produção)  │
-                    │   logs: contêineres ──▶ Alloy ──▶ Loki (7 dias) ◀── Grafana            │
+                    │   logs (só produção): contêineres ──▶ Alloy ──▶ Loki (7 dias) ◀── Grafana │
                     └──────────────────────────────────────────── heartbeat ──▶ healthchecks.io
 ```
 
@@ -19,7 +20,7 @@ docker compose das apps (`vm/compose.monitoramento.yml`). Os alertas chegam no *
 | Painéis | `https://monitor.hml.DOMINIO` / `https://monitor.DOMINIO`, usuário `admin`, senha `GRAFANA_SENHA` do `vm/.env` |
 | Alertas ativos e silêncios | no Grafana: menu **Alertas › Alertmanager** (ou o painel "Situação agora") |
 | Regras de alerta | `vm/monitoramento/prometheus/regras/*.yml` (VM, contêineres, apps, o próprio monitoramento) |
-| Logs | no Grafana: **Explorar › Loki** (ex.: `{servico="roots-api"} |= "pedido"`) ou a seção "Logs" do painel |
+| Logs | produção: no Grafana, **Explorar › Loki** (ex.: `{servico="roots-api"} |= "pedido"`) ou a seção "Logs" do painel; homologação: painel (Dozzle) em `painel.hml.DOMINIO` ou `bash vm/vm.sh homologacao logs <serviço>` |
 | Painel "Visão geral" | `vm/monitoramento/grafana/paineis/visao-geral.json` |
 | Configuração gerada na VM | `vm/monitoramento-gerado/` (fora do git; o `vm/monitoramento.sh` escreve a cada `atualizar`) |
 
@@ -79,10 +80,19 @@ pela tela de perfil do Grafana.
 O alerta mais grave cala o mais leve sobre a mesma coisa (ex.: `EnderecoForaDoAr` cala `EnderecoLento`).
 Silenciar durante uma manutenção: Grafana › Alertas › Silêncios (escolha a fonte Alertmanager).
 
-## Logs (Loki)
+## Logs (Loki), só na produção
 
 O **Alloy** lê o log de cada contêiner do compose pela API do Docker (socket só leitura) e manda para o **Loki**,
-que guarda **7 dias** (`vm/monitoramento/loki/loki.yml`, `retention_period`) nos dois ambientes. Rótulos de cada
+que guarda **7 dias** (`vm/monitoramento/loki/loki.yml`, `retention_period`).
+
+Os dois ficam em `vm/compose.logs.yml`, que o `atualizar.sh` só inclui na **produção** (`LOGS=sim` no `vm/.env`).
+Na homologação (`LOGS=nao`) saíram em dez/2026: faltava memória e o Loki caía. Lá, o `atualizar.sh` remove os
+contêineres `loki` e `alloy` se existirem, o `vm/monitoramento.sh` gera os alvos deles vazios (sem coleta, sem
+alerta `ColetorForaDoAr`) e tira a fonte Loki do Grafana. A seção "Logs" do painel fica sem dados lá; os logs
+estão no painel (Dozzle) e no `vm.sh homologacao logs`. Os volumes antigos ficam na VM; para liberar o disco:
+`sudo docker volume rm solutions_loki-dados solutions_alloy-dados`.
+
+Na produção: Rótulos de cada
 linha: `servico` (nome no compose), `ambiente` e `stream` (stdout/stderr); o Loki ainda detecta o nível pelo
 conteúdo (`detected_level`: error, warn, info...).
 
@@ -110,10 +120,13 @@ guardar menos tempo, diminua o `retention_period`. O Dozzle (painel de logs ao v
 
 ## Custo de recursos
 
-Medido localmente com a pilha inteira: ~310 MB de memória (Grafana ~95, Prometheus ~60, Loki ~50, Alloy ~45, o
-resto < 20 cada). Tetos (`mem_limit`) somam ~1,1 GB. Na `e2-small` da homologação (2 GB, apps ~910 MB) cabe com folga pequena: se
-`VMMemoriaAlta` aparecer com frequência, a saída é a `e2-medium`. Disco: o Prometheus guarda 15 dias ou 2 GB, o que
-vier primeiro; o Loki, 7 dias (com o movimento atual, poucas centenas de MB).
+Na VM da homologação, depois de 1 dia, a pilha inteira usava ~550 MB (Prometheus ~120, Grafana ~117, Loki ~99,
+Alloy ~80, o resto < 25 cada). Sem Loki e Alloy, ~370 MB (tetos ~700 MB); com eles, na produção, ~550 MB (tetos
+~1,1 GB). Com as apps (~750-910 MB) a pilha inteira não cabia na `e2-small` (2 GB) da homologação: em dez/2026
+ela foi para a troca e travou (85 MB livres, ~930 MB na troca, a CPU 70-90% do tempo esperando o disco). Por isso a
+homologação ficou sem os logs no Grafana. Se ainda assim `VMMemoriaAlta` aparecer com frequência ou a troca subir,
+a saída é a `e2-medium` (4 GB, ~US$ 12/mês a mais). Disco: o Prometheus guarda 15 dias ou 2 GB, o que vier primeiro;
+o Loki (produção), 7 dias (com o movimento atual, poucas centenas de MB).
 
 As APIs mandam o tempo de resposta em 8 faixas fixas (50 ms a 10 s, `management.metrics.distribution.slo` no
 `application.yml` de cada uma), o bastante para o p95 e barato para o Prometheus.
