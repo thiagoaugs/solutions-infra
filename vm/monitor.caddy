@@ -1,4 +1,4 @@
-# Grafana: painéis e alertas (vm/compose.monitoramento.yml; o login é dele). Só na produção: o vm/atualizar.sh copia
+# Grafana: painéis e alertas (vm/compose.monitoramento.yml; o login é dele). O vm/atualizar.sh copia
 # este arquivo para vm/caddy-ativos/ (importado pelo vm/Caddyfile) quando o monitoramento está ligado.
 {$HOST_MONITOR} {
 	encode gzip

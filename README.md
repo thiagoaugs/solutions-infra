@@ -19,7 +19,7 @@ aplicação fica nos outros repositórios:
 
 Roots, Swell e Swell Go rodam juntos (um PostgreSQL e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
 
-- **homologação**: `e2-small` nos EUA, Postgres num contêiner, publicada a cada push na `main` (~US$ 16/mês);
+- **homologação**: `e2-medium` nos EUA, Postgres num contêiner, publicada a cada push na `main` (~US$ 28/mês);
 - **produção**: `e2-medium` em São Paulo com o banco no **Cloud SQL** (IP privado, backup diário e PITR), publicada
   por tag de versão `v1.2.3` (~US$ 75-80/mês).
 

@@ -55,6 +55,6 @@ http://:2020 {
 }
 
 # Endereços que só existem em alguns ambientes (o vm/atualizar.sh copia para vm/caddy-ativos/): o painel dos
-# contêineres e logs (vm/painel.caddy), só na homologação, e o Grafana (vm/monitor.caddy), só na produção.
+# contêineres e logs (vm/painel.caddy), só na homologação, e o Grafana (vm/monitor.caddy), com o monitoramento ligado.
 # Pasta vazia = nada importado.
 import /etc/caddy/ativos/*.caddy

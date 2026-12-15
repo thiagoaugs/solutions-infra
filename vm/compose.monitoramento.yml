@@ -1,5 +1,5 @@
-# OBSERVABILIDADE: métricas, alertas e painéis, por cima do compose.yml SÓ NA PRODUÇÃO (o atualizar.sh acrescenta
-# este arquivo ao COMPOSE_FILE do .env quando MONITORAMENTO=sim). A VM monitora a si mesma. Detalhes: docs/observabilidade.md.
+# OBSERVABILIDADE: métricas, alertas e painéis, por cima do compose.yml (o atualizar.sh acrescenta este arquivo ao
+# COMPOSE_FILE do .env quando MONITORAMENTO=sim: na produção, e na homologação com 4 GB ou mais). A VM monitora a si mesma. Detalhes: docs/observabilidade.md.
 #
 #   prometheus          coleta as métricas a cada 30 s e avalia as regras de alerta (monitoramento/regras/)
 #   alertmanager        agrupa os alertas e manda no Telegram (configuração gerada pelo atualizar.sh a partir do .env)
@@ -14,7 +14,7 @@
 # Pastas montadas inteiras (não arquivos): o git pull troca os arquivos e o atualizar.sh reinicia o que mudou.
 # Logs (Loki e Alloy) ficam à parte, em compose.logs.yml: só na produção.
 # Memória (tetos; uso medido bem abaixo): ~700 MB somados, ~370 MB de uso real (docs/observabilidade.md). Na e2-small
-# da homologação (2 GB) não coube junto das apps (troca e a roots-api congelando): por isso só na produção.
+# (2 GB) não coube junto das apps (troca e a roots-api congelando): por isso a homologação passou para a e2-medium.
 
 x-monitor: &monitor
   restart: unless-stopped

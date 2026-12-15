@@ -57,7 +57,7 @@ HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
 HOST_PAINEL="painel.$HOST_FLEX"
-HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml), só na produção (vm/monitor.caddy)
+HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml, vm/monitor.caddy), com MONITORAMENTO=sim
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
@@ -90,12 +90,17 @@ if [[ "$AMBIENTE" == producao ]]; then
 else
   definir DADOS_EXEMPLO true
 fi
-# Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml) SÓ NA PRODUÇÃO: na
-# e2-small da homologação (2 GB) não cabia junto das apps; as JVMs iam para a troca e a roots-api congelava minutos
-# a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). Lá: painel (Dozzle) e vm.sh homologacao logs.
-# Logs no Grafana (Loki + Alloy, compose.logs.yml): idem, só na produção. O vm/monitoramento.sh lê o LOGS do .env.
-MONITORAMENTO=nao; [[ "$AMBIENTE" == producao ]] && MONITORAMENTO=sim
-LOGS=$MONITORAMENTO
+# Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml): na produção sempre; na
+# homologação só com 4 GB ou mais (e2-medium). Na e2-small (2 GB) não cabia junto das apps: as JVMs iam para a troca
+# e a roots-api congelava minutos a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). A conta é pela
+# memória real da VM, não pelo homologacao.env: se esta configuração chegar antes da troca de máquina, nada muda.
+# Logs no Grafana (Loki + Alloy, compose.logs.yml): só na produção; na homologação os logs ficam no painel (Dozzle)
+# e no vm.sh homologacao logs. O vm/monitoramento.sh lê o LOGS do .env.
+MEMORIA_MB=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+MONITORAMENTO=nao
+if [[ "$AMBIENTE" == producao ]] || (( MEMORIA_MB >= 3500 )); then MONITORAMENTO=sim; fi
+[[ "$MONITORAMENTO" == nao ]] && echo "    (monitoramento desligado: a VM tem ${MEMORIA_MB} MB; liga com 4 GB, e2-medium)"
+LOGS=nao; [[ "$AMBIENTE" == producao ]] && LOGS=sim
 definir MONITORAMENTO "$MONITORAMENTO"
 definir LOGS "$LOGS"
 [[ "$MONITORAMENTO" == sim ]] && ARQUIVOS+=:compose.monitoramento.yml
