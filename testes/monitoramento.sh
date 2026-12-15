@@ -75,6 +75,8 @@ fontes_grafana() {   # PASTA_GERADA: sobe o Grafana com as fontes e lista os nom
   docker logs "$nome" 2>&1 | grep -i 'provisioning' | grep -i -E 'level=(error|crit)' >&2 || true
   docker rm -f "$nome" >/dev/null
 }
+# baixa a imagem antes: senão o progresso do download (stderr do docker run) cai em erros-com e vira falha falsa
+docker pull -q "$GRAFANA" >/dev/null
 COM=$(fontes_grafana "$G" 2>"$TMP/erros-com"); SEM=$(fontes_grafana "$G0" 2>"$TMP/erros-sem")
 docker volume rm "teste-grafana-dados-$$" >/dev/null
 if [[ "$COM" == *'"name":"Prometheus"'* && "$COM" == *'"name":"Alertmanager"'* && "$COM" == *'"name":"Loki"'* && ! -s "$TMP/erros-com" ]]; then
