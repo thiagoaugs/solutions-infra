@@ -1,6 +1,6 @@
 # Entrada única da VM: HTTPS automático (Let's Encrypt) e roteamento por endereço.
 # Em cada produto, /api/ vai para a API e o resto para o contêiner do front (landing na raiz, app em /app/).
-# HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX, HOST_MONITOR e HOST_PAINEL (estes dois nos arquivos de caddy-ativos/) vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
+# HOST_ROOTS, HOST_SWELL, HOST_SWELLGO, HOST_AUTH, HOST_FLEX, HOST_MONITOR e HOST_PAINEL (estes dois nos arquivos de caddy-ativos/) vêm do vm/.env (o vm/atualizar.sh preenche a partir dos metadados da VM).
 
 # Métricas por endereço (requisições, status, tempo) para o Prometheus (vm/compose.monitoramento.yml)
 {
@@ -34,7 +34,17 @@ http://:2020 {
 	}
 }
 
-# Keycloak único (realms roots e praia)
+{$HOST_SWELLGO} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy swellgo-api:8080
+	}
+	handle {
+		reverse_proxy swellgo-front:80
+	}
+}
+
+# Keycloak único (realms roots, praia e swellgo)
 {$HOST_AUTH} {
 	reverse_proxy keycloak:8080
 }

@@ -1,5 +1,6 @@
-# Landing + telas Angular de um produto (Roots ou Swell): landing na raiz do domínio, app em /app/.
+# Landing + telas Angular de um produto (Roots, Swell ou Swell Go): landing na raiz do domínio, app em /app/.
 # Contexto = pasta do repositório do frontend: a landing é a pasta landing/ (HTML estático, sem build).
+# Repositório sem landing/: a raiz só leva para o app (/app/).
 # O /api é encaminhado pelo Caddy principal (vm/Caddyfile) direto para a API, antes de chegar aqui.
 
 FROM node:24-alpine AS build
@@ -10,7 +11,8 @@ COPY . .
 # --base-href /app/: o app gera os links, o service worker e o manifest a partir de /app/
 RUN npx ng build --base-href /app/ \
  && mkdir -p /site/app \
- && cp -r landing/. /site/ \
+ && if [ -d landing ]; then cp -r landing/. /site/; \
+    else printf '<!doctype html><meta http-equiv="refresh" content="0; url=/app/"><a href="/app/">Abrir o app</a>\n' > /site/index.html; fi \
  && rm -f /site/README.md \
  && cp -r dist/*/browser/. /site/app/
 
@@ -18,7 +20,8 @@ FROM caddy:2.8-alpine
 COPY --from=build /site /srv
 # /app/...: SPA (rota desconhecida volta para o index.html do app). index/manifest/service worker sem cache; arquivos
 # com hash, cache longo. Resto: landing (página inexistente volta para a página inicial dela); pastas da landing, como
-# /surf/ (projeto de surf do Swell, landing/surf/), usam o index.html delas. Sem a barra final, redireciona: senão os
+# /surf/ (projeto de surf do Swell, landing/surf/) e /itacare/ (portal turístico do Swell Go, landing/itacare/), usam
+# o index.html delas. Sem a barra final, redireciona: senão os
 # arquivos relativos da página (style.css...) viriam da raiz. /app/surf/ (endereço antigo) → /surf/, só onde ele existe.
 RUN printf '%s\n' \
   ':80 {' \

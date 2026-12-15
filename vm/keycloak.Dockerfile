@@ -1,12 +1,13 @@
-# Keycloak ÚNICO de cada VM (homologação e produção), com os dois realms: roots (Roots) e praia (Swell).
+# Keycloak ÚNICO de cada VM (homologação e produção), com os realms roots (Roots), praia (Swell) e swellgo (Swell Go).
 # Contexto = keycloak/ (vm/compose.yml).
-# Os dois arquivos de realm usam as mesmas variáveis (${REALM_URL_PUBLICA}...); aqui cada um ganha o prefixo do
-# produto (${ROOTS_REALM_...} e ${SWELL_REALM_...}) para os dois valores conviverem no mesmo contêiner.
+# Os arquivos de realm usam as mesmas variáveis (${REALM_URL_PUBLICA}...); aqui cada um ganha o prefixo do
+# produto (${ROOTS_REALM_...}, ${SWELL_REALM_...} e ${SWELLGO_REALM_...}) para os valores conviverem no mesmo contêiner.
 
 FROM alpine:3.20 AS realms
-COPY realm-roots.json realm-praia.json /realms/
+COPY realm-roots.json realm-praia.json realm-swellgo.json /realms/
 RUN sed -i 's/\${REALM_/${ROOTS_REALM_/g' /realms/realm-roots.json \
- && sed -i 's/\${REALM_/${SWELL_REALM_/g' /realms/realm-praia.json
+ && sed -i 's/\${REALM_/${SWELL_REALM_/g' /realms/realm-praia.json \
+ && sed -i 's/\${REALM_/${SWELLGO_REALM_/g' /realms/realm-swellgo.json
 
 FROM quay.io/keycloak/keycloak:26.0.7 AS builder
 ENV KC_DB=postgres \

@@ -1,7 +1,7 @@
 # solutions-infra
 
-Infraestrutura no Google Cloud do **Swell** (pedidos pelo QR Code nas barracas de praia) e da **Roots** (app de boxes
-de CrossFit): as VMs de homologação e produção (docker compose), a imagem do Keycloak e o monitoramento. O código da
+Infraestrutura no Google Cloud do **Swell** (pedidos pelo QR Code nas barracas de praia), da **Roots** (app de boxes
+de CrossFit) e do **Swell Go** (reservas de turismo multiempresa com Pix estático: passeios de barco, transfer, pousada, guia turístico e saque em dinheiro): as VMs de homologação e produção (docker compose), a imagem do Keycloak e o monitoramento. O código da
 aplicação fica nos outros repositórios:
 
 | Repositório | O que tem |
@@ -10,12 +10,14 @@ aplicação fica nos outros repositórios:
 | `solutions-praia-frontend` | Landing e telas Angular do Swell, vira a imagem `swell-front` |
 | `solutions-roots-api` | API Java da Roots, vira a imagem `roots-api` |
 | `solutions-roots-frontend` | Landing e telas Angular da Roots, vira a imagem `roots-front` |
+| `solutions-swellgo-api` | API Java do Swell Go, vira a imagem `swellgo-api` |
+| `solutions-swellgo-frontend` | Landing e telas Angular do Swell Go, vira a imagem `swellgo-front` |
 | `site-flexSolutions` | Site institucional da Flex (estático), na raiz do domínio de cada VM |
 | **`solutions-infra`** (este) | como e onde tudo roda: VMs, ambientes, Keycloak, monitoramento |
 
 ## Ambientes
 
-Roots e Swell rodam juntos (um PostgreSQL e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
+Roots, Swell e Swell Go rodam juntos (um PostgreSQL e um Keycloak) numa VM por ambiente, com docker compose e custo fixo:
 
 - **homologação**: `e2-small` nos EUA, Postgres num contêiner, publicada a cada push na `main` (~US$ 16/mês);
 - **produção**: `e2-medium` em São Paulo com o banco no **Cloud SQL** (IP privado, backup diário e PITR), publicada
@@ -45,6 +47,7 @@ vm/                           ambientes em uso: VMs com docker compose (ver docs
 keycloak/                     realms importados pelo Keycloak da VM (vm/keycloak.Dockerfile)
   realm-praia.json            realm do Swell (sem usuários de teste)
   realm-roots.json            realm da Roots (sem usuários de teste)
+  realm-swellgo.json          realm do Swell Go (sem usuários de teste)
 docs/
   deploy-vm.md                passo a passo das VMs, domínio, custos, backup
   observabilidade.md          métricas, logs, alertas e painéis

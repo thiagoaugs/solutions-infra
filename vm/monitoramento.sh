@@ -5,7 +5,7 @@
 #   monitoramento-gerado/grafana/datasources/fontes.yml  fontes do Grafana (monitoramento/grafana/fontes.yml + Loki)
 #   monitoramento-gerado/alertmanager/alertmanager.yml canal dos alertas (Telegram) e heartbeat, com o token
 # Os dois ficam só na VM (fora do git: o repositório é público). Lê do vm/.env:
-#   HOST_ROOTS, HOST_SWELL, HOST_AUTH, HOST_FLEX, HOST_MONITOR, AMBIENTE, LOGS  (o atualizar.sh preenche)
+#   HOST_ROOTS, HOST_SWELL, HOST_SWELLGO, HOST_AUTH, HOST_FLEX, HOST_MONITOR, AMBIENTE, LOGS  (o atualizar.sh preenche)
 #   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   (você põe à mão; vazio = alertas só no Grafana). Ver docs/observabilidade.md
 #   ALERTA_HEARTBEAT_URL                   (opcional) URL de ping do healthchecks.io: avisa se a VM inteira cair
 # Uso: bash vm/monitoramento.sh   (o atualizar.sh reinicia o monitoramento se algo mudou)
@@ -26,7 +26,7 @@ gravar() {   # ARQUIVO DONO MODO: grava o stdin no arquivo só se o conteúdo mu
 }
 
 AMBIENTE=$(valor AMBIENTE)
-HOST_ROOTS=$(valor HOST_ROOTS); HOST_SWELL=$(valor HOST_SWELL); HOST_AUTH=$(valor HOST_AUTH)
+HOST_ROOTS=$(valor HOST_ROOTS); HOST_SWELL=$(valor HOST_SWELL); HOST_SWELLGO=$(valor HOST_SWELLGO); HOST_AUTH=$(valor HOST_AUTH)
 HOST_FLEX=$(valor HOST_FLEX); HOST_MONITOR=$(valor HOST_MONITOR)
 
 # ---------------------------------------------------------------- alvos do blackbox
@@ -44,8 +44,15 @@ gravar "$GERADO/prometheus/alvos-https.yml" 65534 644 <<EOF
     - https://$HOST_SWELL/api/public/auth-config
   labels: { produto: swell }
 - targets:
+    - https://$HOST_SWELLGO/
+    - https://$HOST_SWELLGO/app/
+    - https://$HOST_SWELLGO/itacare/
+    - https://$HOST_SWELLGO/api/public/auth-config
+  labels: { produto: swellgo }
+- targets:
     - https://$HOST_AUTH/realms/roots/.well-known/openid-configuration
     - https://$HOST_AUTH/realms/praia/.well-known/openid-configuration
+    - https://$HOST_AUTH/realms/swellgo/.well-known/openid-configuration
   labels: { produto: keycloak }
 - targets:
     - https://$HOST_FLEX/

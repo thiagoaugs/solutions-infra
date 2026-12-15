@@ -37,17 +37,35 @@ SWELL_OWNER_SENHA=$(senha)
 SWELL_APP_SENHA=$(senha)
 SWELL_KC_API_SECRET=$(senha)
 SWELL_ADMIN_SENHA_INICIAL=$(openssl rand -hex 8)
+SWELLGO_OWNER_SENHA=$(senha)
+SWELLGO_APP_SENHA=$(senha)
+SWELLGO_KC_API_SECRET=$(senha)
+SWELLGO_ADMIN_SENHA_INICIAL=$(openssl rand -hex 8)
 WEBPUSH_CHAVE_PUBLICA=$VAPID_PUB
 WEBPUSH_CHAVE_PRIVADA=$VAPID_PRIV
 EOF
   echo "==> senhas geradas em $ENV"
 fi
+# Apps que chegaram depois da 1ª instalação (ex.: Swell Go): acrescenta só as senhas que faltam no .env que já existe
+for chave in SWELLGO_OWNER_SENHA SWELLGO_APP_SENHA SWELLGO_KC_API_SECRET; do
+  grep -q "^$chave=" "$ENV" || { echo "$chave=$(openssl rand -hex 24)" >> "$ENV"; echo "==> $chave acrescentada em $ENV"; }
+done
+grep -q "^SWELLGO_ADMIN_SENHA_INICIAL=" "$ENV" || echo "SWELLGO_ADMIN_SENHA_INICIAL=$(openssl rand -hex 8)" >> "$ENV"
 
 bash "$VMDIR/atualizar.sh"
+
+# Homologação (PostgreSQL no contêiner): o postgres-init só roda na 1ª criação do volume. Numa VM que já existia,
+# cria agora os bancos e usuários de apps novas (ex.: swellgo). Seguro rodar de novo: só cria o que falta.
+# (Produção/Cloud SQL: o vm.sh roda o vm/bancos.sh logo depois deste script.)
+if [[ "$(grep '^DB_HOST=' "$ENV" | cut -d= -f2-)" == postgres ]]; then
+  cd "$VMDIR"
+  for _ in $(seq 1 30); do docker compose exec -T postgres pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
+  docker compose exec -T postgres sh /docker-entrypoint-initdb.d/01-bancos.sh
+fi
 echo
 echo "Agora publique as imagens pelo GitHub Actions (homologação: push na main; produção: tag v1.2.3).
 Primeiro o Keycloak (solutions-infra), depois as apps. Cada publicação sobe o seu serviço sozinha."
 
 echo
-echo "Senha inicial (troca obrigatória no 1º login) do usuário 'master' da Roots e 'admin' do Swell:"
+echo "Senha inicial (troca obrigatória no 1º login) do usuário 'master' da Roots e do Swell Go e 'admin' do Swell:"
 echo "  sudo grep _ADMIN_SENHA_INICIAL $ENV"

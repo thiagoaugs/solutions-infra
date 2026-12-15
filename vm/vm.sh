@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VMs da Roots + Swell (docker compose). Rode no Cloud Shell (já tem o gcloud). <ambiente> = homologacao | producao
+# VMs da Roots + Swell + Swell Go (docker compose). Rode no Cloud Shell (já tem o gcloud). <ambiente> = homologacao | producao
 #   bash vm/vm.sh <ambiente> criar                 IP fixo, firewall, Cloud SQL (produção), VM, backups e acesso do GitHub
 #   bash vm/vm.sh <ambiente> dns                   registros a criar no DNS do domínio
 #   bash vm/vm.sh <ambiente> instalar              gera as senhas na VM, prepara os bancos e sobe a base (pede o e-mail)
@@ -42,7 +42,7 @@ ip_banco() {
     --format='value(ipAddresses.filter("type:PRIVATE").extract(ipAddress).flatten())' 2>/dev/null || true
 }
 
-# Endereços: roots|swell|auth . [SUBDOMINIO.] DOMINIO; sem DOMINIO, <ip-com-traços>.sslip.io
+# Endereços: roots|swell|swellgo|auth . [SUBDOMINIO.] DOMINIO; sem DOMINIO, <ip-com-traços>.sslip.io
 sufixo() {
   if [[ -n "$DOMINIO" ]]; then echo "${SUBDOMINIO:+$SUBDOMINIO.}$DOMINIO"; else echo "$(ip_fixo | tr . -).sslip.io"; fi
 }
@@ -50,7 +50,8 @@ enderecos() {
   local s; s=$(sufixo)
   echo "Roots:    https://roots.$s"
   echo "Swell:    https://swell.$s"
-  echo "Keycloak: https://auth.$s   (realms roots e praia)"
+  echo "Swell Go: https://swellgo.$s"
+  echo "Keycloak: https://auth.$s   (realms roots, praia e swellgo)"
   echo "Flex:     https://$s   (site institucional)"
   if [[ "$AMBIENTE" == producao ]]; then echo "Grafana:  https://monitor.$s   (métricas e alertas, com login)"; fi
   if [[ "$AMBIENTE" != producao ]]; then echo "Painel:   https://painel.$s   (contêineres e logs, com login)"; fi
@@ -59,7 +60,7 @@ enderecos() {
 # solutions-db-host: IP privado do Cloud SQL; vazio = PostgreSQL num contêiner da VM.
 metadados() {
   local h=""; [[ -n "$DOMINIO" ]] && h=$(sufixo)
-  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
+  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-swellgo=${h:+swellgo.$h},solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
 }
 
 # Cloud SQL (PostgreSQL 16) no projeto e na região da VM, só com IP privado na rede "default" (acesso a serviços
@@ -112,7 +113,7 @@ dns() {
   # site da Flex na raiz do domínio do ambiente: "hml" na homologação, "@" (o próprio domínio) na produção
   printf '  %-28s A  %s\n' "${SUBDOMINIO:-@}" "$ip"
   # monitor (Grafana): só na produção; painel: só na homologação
-  local nomes=(roots swell auth)
+  local nomes=(roots swell swellgo auth)
   if [[ "$AMBIENTE" == producao ]]; then nomes+=(monitor); else nomes+=(painel); fi
   for n in "${nomes[@]}"; do
     printf '  %-28s A  %s\n' "$n${SUBDOMINIO:+.$SUBDOMINIO}" "$ip"

@@ -32,6 +32,7 @@ cat > "$TMP/vm/.env" <<'EOF'
 AMBIENTE=homologacao
 HOST_ROOTS=roots.hml.exemplo.com.br
 HOST_SWELL=swell.hml.exemplo.com.br
+HOST_SWELLGO=swellgo.hml.exemplo.com.br
 HOST_AUTH=auth.hml.exemplo.com.br
 HOST_FLEX=hml.exemplo.com.br
 HOST_MONITOR=monitor.hml.exemplo.com.br

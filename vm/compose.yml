@@ -1,4 +1,4 @@
-# Roots e Swell numa VM só (docker compose), igual na homologação e na produção. Roda em
+# Roots, Swell e Swell Go numa VM só (docker compose), igual na homologação e na produção. Roda em
 # /opt/solutions/solutions-infra/vm. O atualizar.sh escolhe os arquivos (COMPOSE_FILE no .env):
 #   homologação: compose.yml + compose.postgres.yml   (PostgreSQL num contêiner da VM)
 #   produção:    compose.yml + compose.producao.yml   (Cloud SQL, IP privado na rede da VM: DB_HOST no .env)
@@ -7,11 +7,13 @@
 # Variáveis ${...}: arquivo .env desta pasta (senhas geradas na VM pelo instalar.sh, nunca no git; endereços e
 # ambiente preenchidos pelo atualizar.sh a partir dos metadados da VM, que o vm.sh criar grava).
 #
-# Compartilhados pelas duas apps: UM PostgreSQL (bancos roots, praia e keycloak) e UM Keycloak (realms roots e praia).
+# Compartilhados pelas apps: UM PostgreSQL (bancos roots, praia, swellgo e keycloak) e UM Keycloak (realms roots, praia
+# e swellgo).
 # Endereço do banco: ${DB_HOST} (postgres = o contêiner) e ${DB_PARAMS} (?sslmode=require no Cloud SQL).
 #   https://HOST_ROOTS   telas da Roots  (/api → roots-api)
 #   https://HOST_SWELL   telas do Swell  (/api → swell-api)
-#   https://HOST_AUTH    Keycloak (realms /realms/roots e /realms/praia)
+#   https://HOST_SWELLGO telas do Swell Go (/api → swellgo-api)
+#   https://HOST_AUTH    Keycloak (realms /realms/roots, /realms/praia e /realms/swellgo)
 #   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO)
 #   https://HOST_PAINEL  painel dos contêineres e logs (Dozzle, com login; só na homologação)
 #   https://HOST_MONITOR Grafana: métricas e alertas (vm/compose.monitoramento.yml, com login; só na produção)
@@ -39,6 +41,7 @@ services:
     environment:
       HOST_ROOTS: ${HOST_ROOTS:?rode vm/instalar.sh}
       HOST_SWELL: ${HOST_SWELL:?rode vm/instalar.sh}
+      HOST_SWELLGO: ${HOST_SWELLGO:?rode vm/atualizar.sh}
       HOST_AUTH: ${HOST_AUTH:?rode vm/instalar.sh}
       HOST_FLEX: ${HOST_FLEX:?rode vm/atualizar.sh}
       HOST_PAINEL: ${HOST_PAINEL:?rode vm/atualizar.sh}
@@ -51,7 +54,7 @@ services:
       default:
         # As APIs falam com o Keycloak pelo endereço público (o mesmo que vai no token), mas sem sair da VM.
         # Os outros endereços também resolvem para o Caddy: o blackbox testa HTTPS e apps sem depender do DNS.
-        aliases: ["${HOST_AUTH}", "${HOST_ROOTS}", "${HOST_SWELL}", "${HOST_FLEX}", "${HOST_MONITOR}"]
+        aliases: ["${HOST_AUTH}", "${HOST_ROOTS}", "${HOST_SWELL}", "${HOST_SWELLGO}", "${HOST_FLEX}", "${HOST_MONITOR}"]
     mem_limit: 128m
 
   keycloak:
@@ -82,6 +85,11 @@ services:
       SWELL_REALM_ADMIN_EMAIL: ${ADMIN_EMAIL}
       SWELL_REALM_API_CLIENT_SECRET: ${SWELL_KC_API_SECRET}
       SWELL_REALM_ADMIN_SENHA_INICIAL: ${SWELL_ADMIN_SENHA_INICIAL}
+      # realm swellgo (keycloak/realm-swellgo.json)
+      SWELLGO_REALM_URL_PUBLICA: https://${HOST_SWELLGO}
+      SWELLGO_REALM_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      SWELLGO_REALM_API_CLIENT_SECRET: ${SWELLGO_KC_API_SECRET}
+      SWELLGO_REALM_ADMIN_SENHA_INICIAL: ${SWELLGO_ADMIN_SENHA_INICIAL}
     mem_limit: 512m
 
   # ------------------------------------------------------------------ Roots
@@ -140,6 +148,36 @@ services:
   swell-front:
     <<: *sempre
     image: solutions/swell-front   # vm/front.Dockerfile
+    pull_policy: never
+    mem_limit: 64m
+
+  # ------------------------------------------------------------------ Swell Go (passeios de barco)
+  swellgo-api:
+    <<: *sempre
+    image: solutions/swellgo-api
+    pull_policy: never
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/swellgo${DB_PARAMS:-}
+      DB_APP_USER: swellgo_app
+      DB_APP_PASSWORD: ${SWELLGO_APP_SENHA}
+      DB_OWNER_USER: swellgo_owner
+      DB_OWNER_PASSWORD: ${SWELLGO_OWNER_SENHA}
+      # homologacao | producao (as telas mostram uma faixa fora da produção)
+      SWELLGO_AMBIENTE: ${AMBIENTE:?rode vm/instalar.sh}
+      DADOS_EXEMPLO: ${DADOS_EXEMPLO:-false}
+      KEYCLOAK_URL: https://${HOST_AUTH}
+      KEYCLOAK_REALM: swellgo
+      KEYCLOAK_ADMIN_SECRET: ${SWELLGO_KC_API_SECRET}
+      # lembretes no celular do cliente (Web Push): as mesmas chaves VAPID do Swell, geradas pelo vm/instalar.sh
+      WEBPUSH_CHAVE_PUBLICA: ${WEBPUSH_CHAVE_PUBLICA}
+      WEBPUSH_CHAVE_PRIVADA: ${WEBPUSH_CHAVE_PRIVADA}
+      WEBPUSH_CONTATO: https://${HOST_SWELLGO}
+      JAVA_TOOL_OPTIONS: *java-api
+    mem_limit: 384m
+
+  swellgo-front:
+    <<: *sempre
+    image: solutions/swellgo-front   # vm/front.Dockerfile
     pull_policy: never
     mem_limit: 64m
 

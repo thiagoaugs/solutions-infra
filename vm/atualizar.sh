@@ -52,6 +52,7 @@ fi
 SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.io"
 HOST_ROOTS=$(meta attributes/solutions-host-roots); HOST_ROOTS=${HOST_ROOTS:-roots.$SSLIP}
 HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swell.$SSLIP}
+HOST_SWELLGO=$(meta attributes/solutions-host-swellgo); HOST_SWELLGO=${HOST_SWELLGO:-swellgo.$SSLIP}
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
@@ -61,6 +62,7 @@ FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
 definir HOST_SWELL "$HOST_SWELL"
+definir HOST_SWELLGO "$HOST_SWELLGO"
 definir HOST_AUTH "$HOST_AUTH"
 definir HOST_FLEX "$HOST_FLEX"
 definir HOST_PAINEL "$HOST_PAINEL"
@@ -102,7 +104,7 @@ definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
 # Serviços das apps só sobem se a imagem já foi publicada (senão o compose tentaria baixá-la e falharia)
-APPS=(keycloak roots-api roots-front swell-api swell-front flex-site)
+APPS=(keycloak roots-api roots-front swell-api swell-front swellgo-api swellgo-front flex-site)
 PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
 SUBIR=(caddy)
@@ -190,7 +192,8 @@ docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
-echo "Keycloak: https://$HOST_AUTH   (realms roots e praia)"
+echo "Swell Go: https://$HOST_SWELLGO"
+echo "Keycloak: https://$HOST_AUTH   (realms roots, praia e swellgo)"
 echo "Flex:     https://$HOST_FLEX"
 if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi
 if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi

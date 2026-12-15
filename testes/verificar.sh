@@ -48,11 +48,11 @@ for args in "" "staging roots-api ." "homologacao loja-api ." "producao" ; do
   else ok "publicar.sh recusa '${args:-(vazio)}' sem chamar o GCP"; fi
 done
 
-echo "== 4. realms do Keycloak (keycloak/realm-<app>.json, os dois no mesmo contêiner)"
+echo "== 4. realms do Keycloak (keycloak/realm-<app>.json, todos no mesmo contêiner)"
 TEM_PY=0; python3 -c 'import json' 2>/dev/null && TEM_PY=1
 [[ $TEM_PY == 1 ]] || echo "  (sem python3: não conferi se os JSONs são válidos)"
-# o vm/keycloak.Dockerfile troca ${REALM_...} por ${ROOTS_REALM_...} / ${SWELL_REALM_...}; o compose dá os valores
-for par in roots:ROOTS praia:SWELL; do
+# o vm/keycloak.Dockerfile troca ${REALM_...} por ${ROOTS_REALM_...} / ${SWELL_REALM_...} / ${SWELLGO_REALM_...}; o compose dá os valores
+for par in roots:ROOTS praia:SWELL swellgo:SWELLGO; do
   app="${par%%:*}"; prefixo="${par#*:}"; realm="$RAIZ/keycloak/realm-$app.json"
   [[ -f "$realm" ]] || { falha "falta keycloak/realm-$app.json"; continue; }
   if [[ $TEM_PY == 1 ]] && ! python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$realm" 2>"$TMP/erro"; then
