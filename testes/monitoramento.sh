@@ -32,6 +32,7 @@ cat > "$TMP/vm/.env" <<'EOF'
 AMBIENTE=homologacao
 HOST_ROOTS=roots.hml.exemplo.com.br
 HOST_SWELL=swell.hml.exemplo.com.br
+HOST_SWELLGO=swellgo.hml.exemplo.com.br
 HOST_AUTH=auth.hml.exemplo.com.br
 HOST_FLEX=hml.exemplo.com.br
 HOST_MONITOR=monitor.hml.exemplo.com.br
@@ -40,11 +41,12 @@ TELEGRAM_CHAT_ID=-1001234567890
 ALERTA_HEARTBEAT_URL=https://hc-ping.com/00000000-0000-0000-0000-000000000000
 LOGS=sim
 EOF
+# o mesmo sem logs (LOGS=nao), numa cópia à parte feita ANTES de gerar: o monitoramento.sh roda como root no
+# contêiner e deixa o alertmanager.yml (com o token) ilegível para o usuário do runner, e o cp falharia
+cp -r "$TMP/vm" "$TMP/vm-sem-logs"
+sed -i 's/^LOGS=sim$/LOGS=nao/' "$TMP/vm-sem-logs/.env"
 roda "vm/monitoramento.sh gera alvos, fontes do Grafana e alertmanager.yml" docker run --rm -v "$TMP/vm:/vm" bash:5 bash /vm/monitoramento.sh
 P="$TMP/vm/monitoramento"; G="$TMP/vm/monitoramento-gerado"
-# o mesmo sem logs (homologação: LOGS=nao), numa cópia à parte
-cp -r "$TMP/vm" "$TMP/vm-sem-logs"; rm -rf "$TMP/vm-sem-logs/monitoramento-gerado"
-sed -i 's/^LOGS=sim$/LOGS=nao/' "$TMP/vm-sem-logs/.env"
 roda "vm/monitoramento.sh sem logs (LOGS=nao)" docker run --rm -v "$TMP/vm-sem-logs:/vm" bash:5 bash /vm/monitoramento.sh
 G0="$TMP/vm-sem-logs/monitoramento-gerado"
 
@@ -73,6 +75,8 @@ fontes_grafana() {   # PASTA_GERADA: sobe o Grafana com as fontes e lista os nom
   docker logs "$nome" 2>&1 | grep -i 'provisioning' | grep -i -E 'level=(error|crit)' >&2 || true
   docker rm -f "$nome" >/dev/null
 }
+# baixa a imagem antes: senão o progresso do download (stderr do docker run) cai em erros-com e vira falha falsa
+docker pull -q "$GRAFANA" >/dev/null
 COM=$(fontes_grafana "$G" 2>"$TMP/erros-com"); SEM=$(fontes_grafana "$G0" 2>"$TMP/erros-sem")
 docker volume rm "teste-grafana-dados-$$" >/dev/null
 if [[ "$COM" == *'"name":"Prometheus"'* && "$COM" == *'"name":"Alertmanager"'* && "$COM" == *'"name":"Loki"'* && ! -s "$TMP/erros-com" ]]; then

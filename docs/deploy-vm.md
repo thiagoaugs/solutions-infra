@@ -1,4 +1,4 @@
-# Roots + Swell em VMs (homologação e produção)
+# Roots + Swell + Swell Go em VMs (homologação e produção)
 
 Substitui o Cloud Run. Lá a cobrança é por uso e não tem teto: em dez/2026, serviços presos num loop de reinício
 custaram ~R$ 80 por dia com as apps "dormindo". Aqui cada ambiente é **uma VM de tamanho fixo** com `docker compose`:
@@ -8,15 +8,15 @@ se uma app cair ou entrar em loop, ela só reinicia dentro da VM e a conta não 
 |---|---|---|
 | Configuração | `vm/homologacao.env` | `vm/producao.env` |
 | Projeto GCP | `solutions-homologacao` | `solutions-producao` |
-| VM | `e2-small` (2 GB + 2 GB de troca) | `e2-medium` (4 GB + 2 GB de troca) |
+| VM | `e2-medium` (4 GB + 2 GB de troca) | `e2-medium` (4 GB + 2 GB de troca) |
 | Região | `us-east1` (EUA; o disco fica no Free Tier) | `southamerica-east1` (São Paulo) |
 | Disco | 30 GB padrão (Free Tier) | 20 GB balanceado (SSD) |
 | Banco | PostgreSQL num contêiner da VM | **Cloud SQL** `solutions-producao-db` (PostgreSQL 16, `db-g1-small`, IP privado) |
 | Backup | — (dados de teste) | Cloud SQL: backup diário (14 dias) + recuperação até um instante (7 dias); snapshot diário do disco da VM (14 dias) |
 | Publicação | push na `main` | tag de versão `v1.2.3` |
-| Endereços | `roots.hml.DOMINIO`, `swell.hml.DOMINIO`, `auth.hml.DOMINIO` e o site da Flex em `hml.DOMINIO` | `roots.DOMINIO`, `swell.DOMINIO`, `auth.DOMINIO` e o site da Flex em `DOMINIO` |
+| Endereços | `roots.hml.DOMINIO`, `swell.hml.DOMINIO`, `swellgo.hml.DOMINIO`, `auth.hml.DOMINIO` e o site da Flex em `hml.DOMINIO` | `roots.DOMINIO`, `swell.DOMINIO`, `swellgo.DOMINIO`, `auth.DOMINIO` e o site da Flex em `DOMINIO` |
 | Em cada produto | landing em `/`, app em `/app/`, API em `/api/` | idem |
-| Custo/mês (aprox.) | **~US$ 16** (VM ~12, IP ~3,6) | **~US$ 75-80** (VM ~37, disco ~3, snapshots ~1, IP ~3,6, Cloud SQL ~30-35) |
+| Custo/mês (aprox.) | **~US$ 28** (VM ~24, IP ~3,6) | **~US$ 75-80** (VM ~37, disco ~3, snapshots ~1, IP ~3,6, Cloud SQL ~30-35) |
 
 Preços aproximados: confira na [calculadora](https://cloud.google.com/products/calculator). O GCP não tem teto de
 gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas, com alertas em 50%, 90% e 100%.
@@ -26,23 +26,42 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | Contêiner | O quê |
 |---|---|
 | `caddy` | entrada única, HTTPS automático (Let's Encrypt), roteia por endereço |
-| `postgres` | **só na homologação**: PostgreSQL 16 com os bancos `roots`, `praia` e `keycloak` (`vm/compose.postgres.yml`). Na produção esses bancos ficam no Cloud SQL |
-| `keycloak` | Keycloak único com os realms `roots` e `praia` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
-| `roots-api`, `swell-api` | APIs Java (Dockerfile de cada repositório) |
-| `roots-front`, `swell-front` | landing (pasta `landing/` do repositório do front) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
+| `postgres` | **só na homologação**: PostgreSQL 16 com os bancos `roots`, `praia`, `swellgo` e `keycloak` (`vm/compose.postgres.yml`). Na produção esses bancos ficam no Cloud SQL |
+| `keycloak` | Keycloak único com os realms `roots`, `praia` e `swellgo` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
+| `roots-api`, `swell-api`, `swellgo-api` | APIs Java (Dockerfile de cada repositório) |
+| `roots-front`, `swell-front`, `swellgo-front` | landing (pasta `landing/` do repositório do front; sem ela, a raiz só redireciona para `/app/`) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
 | `painel` | **Dozzle**: lista dos contêineres, logs ao vivo com busca, CPU e memória, em `painel.hml.DOMINIO`, com login (só visualização). **Só na homologação** |
 | `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
-| `prometheus`, `alertmanager`, `grafana` + coletores | **observabilidade**: métricas, logs (Loki, só na produção: `vm/compose.logs.yml`), alertas no Telegram e painéis em `monitor.DOMINIO` (`vm/compose.monitoramento.yml`). **Só na produção**. Ver [observabilidade.md](observabilidade.md) |
+| `prometheus`, `alertmanager`, `grafana` + coletores | **observabilidade**: métricas, logs (Loki, só na produção: `vm/compose.logs.yml`), alertas no Telegram e painéis em `monitor.DOMINIO` / `monitor.hml.DOMINIO` (`vm/compose.monitoramento.yml`). Na homologação, só com 4 GB ou mais. Ver [observabilidade.md](observabilidade.md) |
 
 O mesmo `vm/compose.yml` serve os dois ambientes, com o endereço do banco em `DB_HOST`. O `atualizar.sh` escolhe o
 que entra por cima: na homologação, `vm/compose.postgres.yml` (o contêiner `postgres`); na produção,
 `vm/compose.producao.yml` (mais memória, Java com o compilador completo) e o banco no Cloud SQL. A homologação foi medida em ~910 MB no total
-(Keycloak ~270 MB, cada API ~250 MB, Postgres ~75 MB). Na `e2-micro` do Free Tier (1 GB) parte ficava na troca e
-tudo ficava lento (27 s no 1º login, estourando o prazo das telas); a `e2-small` (2 GB) cabe, mas não junto do
-monitoramento, que por isso fica só na produção (ver [observabilidade.md](observabilidade.md#custo-de-recursos)).
+com Roots e Swell (Keycloak ~270 MB, cada API ~250 MB, Postgres ~75 MB); com o Swell Go, ~1,2 GB (estimado). Na
+`e2-micro` do Free Tier (1 GB) parte ficava na troca e tudo ficava lento (27 s no 1º login, estourando o prazo das
+telas). Na `e2-small` (2 GB) as apps cabiam sozinhas, mas não junto do monitoramento (~1,28 GB: troca e a roots-api
+congelando); com o Swell Go ela já chegaria a esse patamar só com as apps. Por isso a homologação é `e2-medium`, com
+o monitoramento ligado (o `atualizar.sh` só liga se a VM tiver 4 GB ou mais; ver
+[observabilidade.md](observabilidade.md#custo-de-recursos)).
 
-Os dois arquivos de realm usam as mesmas variáveis (`${REALM_URL_PUBLICA}`...). O `vm/keycloak.Dockerfile` troca
-para `${ROOTS_REALM_...}` e `${SWELL_REALM_...}`, e o `compose.yml` preenche cada uma com o valor do seu produto.
+### Homologação que já existia como `e2-small`
+
+O `vm.sh criar` só vale para VMs novas. Numa que já existe, no Cloud Shell (fica ~1-2 min fora do ar; IP fixo, disco e
+dados ficam):
+
+```bash
+gcloud compute instances stop solutions-homologacao --zone us-east1-b --project solutions-homologacao
+gcloud compute instances set-machine-type solutions-homologacao --zone us-east1-b --project solutions-homologacao --machine-type e2-medium
+gcloud compute instances start solutions-homologacao --zone us-east1-b --project solutions-homologacao
+bash vm/vm.sh homologacao dns         # crie o registro monitor.hml (Grafana)
+bash vm/vm.sh homologacao atualizar   # liga o monitoramento (gera GRAFANA_SENHA no vm/.env)
+```
+
+Alertas no Telegram da homologação: ponha `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` no `vm/.env` dela (ver
+[observabilidade.md](observabilidade.md#primeira-vez-em-cada-ambiente)); sem eles, os alertas ficam só no Grafana.
+
+Os arquivos de realm usam as mesmas variáveis (`${REALM_URL_PUBLICA}`...). O `vm/keycloak.Dockerfile` troca
+para `${ROOTS_REALM_...}`, `${SWELL_REALM_...}` e `${SWELLGO_REALM_...}`, e o `compose.yml` preenche cada uma com o valor do seu produto.
 
 Como a VM sabe quem ela é: o `vm.sh criar` grava nos **metadados da VM** o ambiente, os endereços, o projeto
 Firebase, se tem backup e o IP privado do Cloud SQL (`solutions-db-host`, vazio na homologação). O `atualizar.sh` lê
@@ -53,7 +72,7 @@ esses metadados a cada execução e ajusta o `vm/.env` da VM.
 Uma instância `CLOUDSQL_INSTANCIA` (`vm/producao.env`) no **mesmo projeto e região da VM**, só com **IP privado** na
 rede `default` (acesso a serviços privados do Google, por peering). A VM conecta direto, com SSL
 (`?sslmode=require`), sem IP público nem Cloud SQL Auth Proxy. Ela tem os mesmos bancos e usuários da homologação
-(`roots`/`roots_owner`, `praia`/`praia_owner`, `keycloak`/`keycloak`), criados pelo mesmo `postgres-init/01-bancos.sh`,
+(`roots`/`roots_owner`, `praia`/`praia_owner`, `swellgo`/`swellgo_owner`, `keycloak`/`keycloak`), criados pelo mesmo `postgres-init/01-bancos.sh`,
 que o `vm/bancos.sh` roda num contêiner avulso. As senhas continuam só no `vm/.env` da VM. O `vm.sh producao instalar`
 troca a senha do usuário `postgres` do Cloud SQL pela `PG_SENHA` desse arquivo.
 
@@ -75,8 +94,9 @@ Registro.br" → Editar zona). Em dez/2026 o domínio apontava para `ns77`/`ns78
 hml         A   <IP da homologação>        @       A   <IP da produção>      (site da Flex)
 roots.hml   A   <IP da homologação>        roots   A   <IP da produção>
 swell.hml   A   <IP da homologação>        swell   A   <IP da produção>
+swellgo.hml A   <IP da homologação>        swellgo A   <IP da produção>
 auth.hml    A   <IP da homologação>        auth    A   <IP da produção>
-                                           monitor A   <IP da produção>      (Grafana: só na produção)
+monitor.hml A   <IP da homologação>        monitor A   <IP da produção>      (Grafana)
 painel.hml  A   <IP da homologação>        (painel: só na homologação)
 ```
 
@@ -101,6 +121,7 @@ tag v1.2.3    → testes → build da imagem no runner → envio por SSH → VM 
 |---|---|---|
 | `solutions-roots-api` / `solutions-praia-api` | `roots-api` / `swell-api` | `ci-cd.yml` |
 | `solutions-roots-frontend` / `solutions-praia-frontend` | `roots-front` / `swell-front` | `ci-cd.yml` |
+| `solutions-swellgo-api` / `solutions-swellgo-frontend` | `swellgo-api` / `swellgo-front` | `ci-cd.yml` |
 | `site-flexSolutions` | `flex-site` | `ci-cd.yml` |
 | `solutions-infra` | `keycloak` + configuração (`compose.yml`, `Caddyfile`...) | `vm.yml` |
 
@@ -140,8 +161,25 @@ troca, timer de backup), `instalar.sh`, `atualizar.sh`, `bancos.sh` e `backup.sh
 6. **Primeira publicação**: Keycloak primeiro (solutions-infra: push na `main` ou *Run workflow*; produção: tag
    `v*`), depois cada app (push na `main` / tag `v*`). Cada publicação sobe o seu contêiner.
 
-A senha inicial dos usuários `master` (Roots) e `admin` (Swell), com troca obrigatória no 1º login:
+A senha inicial dos usuários `master` (Roots e Swell Go) e `admin` (Swell), com troca obrigatória no 1º login:
 `bash vm/vm.sh <ambiente> ssh` e `sudo grep _ADMIN_SENHA_INICIAL /opt/solutions/solutions-infra/vm/.env`.
+
+### Swell Go numa VM que já existia
+
+O Swell Go chegou depois das VMs instaladas. Em cada ambiente, depois que esta mudança do solutions-infra estiver
+na VM (homologação: push na `main`; produção: tag `v*`):
+
+1. DNS: crie `swellgo.hml` / `swellgo` (tipo A, mesmo IP; `bash vm/vm.sh <ambiente> dns`).
+2. `bash vm/vm.sh <ambiente> configurar`: grava o endereço `solutions-host-swellgo` nos metadados da VM.
+3. `bash vm/vm.sh <ambiente> instalar`: acrescenta ao `vm/.env` só as senhas `SWELLGO_*` que faltam e cria o banco
+   `swellgo` e o usuário `swellgo_owner` (homologação: no contêiner `postgres`; produção: `vm/bancos.sh` no Cloud SQL).
+   O `swellgo_app` (sem privilégio de dono, sujeito ao RLS) é criado pela migração da API, como nas outras apps.
+4. Publique o Keycloak de novo (solutions-infra): o realm `swellgo` é importado na subida, porque ainda não existe.
+5. Nos repositórios `solutions-swellgo-api` e `solutions-swellgo-frontend`, as variáveis `DEPLOY_VM`,
+   `VM_WIF_PROVIDER_*` e `VM_DEPLOYER_SA_*` (`bash vm/vm.sh <ambiente> github`, que também libera os dois
+   repositórios na conta de deploy), e então push na `main` / tag `v*`.
+6. Confira: landing em `https://swellgo.hml.DOMINIO/`, app em `/app/` e o portal turístico Itacaré Destino em
+   `/itacare/` (pasta `landing/itacare` do front), que faz os pedidos do turista pela API pública do Swell Go.
 
 ### Push do app Android (produção)
 

@@ -52,15 +52,17 @@ fi
 SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.io"
 HOST_ROOTS=$(meta attributes/solutions-host-roots); HOST_ROOTS=${HOST_ROOTS:-roots.$SSLIP}
 HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swell.$SSLIP}
+HOST_SWELLGO=$(meta attributes/solutions-host-swellgo); HOST_SWELLGO=${HOST_SWELLGO:-swellgo.$SSLIP}
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
 HOST_PAINEL="painel.$HOST_FLEX"
-HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml), só na produção (vm/monitor.caddy)
+HOST_MONITOR="monitor.$HOST_FLEX"   # Grafana (vm/compose.monitoramento.yml, vm/monitor.caddy), com MONITORAMENTO=sim
 FIREBASE=$(meta attributes/solutions-firebase)
 definir AMBIENTE "$AMBIENTE"
 definir HOST_ROOTS "$HOST_ROOTS"
 definir HOST_SWELL "$HOST_SWELL"
+definir HOST_SWELLGO "$HOST_SWELLGO"
 definir HOST_AUTH "$HOST_AUTH"
 definir HOST_FLEX "$HOST_FLEX"
 definir HOST_PAINEL "$HOST_PAINEL"
@@ -88,12 +90,17 @@ if [[ "$AMBIENTE" == producao ]]; then
 else
   definir DADOS_EXEMPLO true
 fi
-# Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml) SÓ NA PRODUÇÃO: na
-# e2-small da homologação (2 GB) não cabia junto das apps; as JVMs iam para a troca e a roots-api congelava minutos
-# a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). Lá: painel (Dozzle) e vm.sh homologacao logs.
-# Logs no Grafana (Loki + Alloy, compose.logs.yml): idem, só na produção. O vm/monitoramento.sh lê o LOGS do .env.
-MONITORAMENTO=nao; [[ "$AMBIENTE" == producao ]] && MONITORAMENTO=sim
-LOGS=$MONITORAMENTO
+# Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml): na produção sempre; na
+# homologação só com 4 GB ou mais (e2-medium). Na e2-small (2 GB) não cabia junto das apps: as JVMs iam para a troca
+# e a roots-api congelava minutos a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). A conta é pela
+# memória real da VM, não pelo homologacao.env: se esta configuração chegar antes da troca de máquina, nada muda.
+# Logs no Grafana (Loki + Alloy, compose.logs.yml): só na produção; na homologação os logs ficam no painel (Dozzle)
+# e no vm.sh homologacao logs. O vm/monitoramento.sh lê o LOGS do .env.
+MEMORIA_MB=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+MONITORAMENTO=nao
+if [[ "$AMBIENTE" == producao ]] || (( MEMORIA_MB >= 3500 )); then MONITORAMENTO=sim; fi
+[[ "$MONITORAMENTO" == nao ]] && echo "    (monitoramento desligado: a VM tem ${MEMORIA_MB} MB; liga com 4 GB, e2-medium)"
+LOGS=nao; [[ "$AMBIENTE" == producao ]] && LOGS=sim
 definir MONITORAMENTO "$MONITORAMENTO"
 definir LOGS "$LOGS"
 [[ "$MONITORAMENTO" == sim ]] && ARQUIVOS+=:compose.monitoramento.yml
@@ -102,7 +109,7 @@ definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
 # Serviços das apps só sobem se a imagem já foi publicada (senão o compose tentaria baixá-la e falharia)
-APPS=(keycloak roots-api roots-front swell-api swell-front flex-site)
+APPS=(keycloak roots-api roots-front swell-api swell-front swellgo-api swellgo-front flex-site)
 PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
 SUBIR=(caddy)
@@ -190,7 +197,8 @@ docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
-echo "Keycloak: https://$HOST_AUTH   (realms roots e praia)"
+echo "Swell Go: https://$HOST_SWELLGO"
+echo "Keycloak: https://$HOST_AUTH   (realms roots, praia e swellgo)"
 echo "Flex:     https://$HOST_FLEX"
 if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi
 if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi

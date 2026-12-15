@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cópia diária do banco NA VM (todos os bancos: roots, praia e keycloak), em /opt/solutions/backups, por 7 dias.
+# Cópia diária do banco NA VM (todos os bancos: roots, praia, swellgo e keycloak), em /opt/solutions/backups, por 7 dias.
 # Só quando o banco é o contêiner postgres: com Cloud SQL (produção) o backup é o automático dele, e isto não faz nada.
 # Roda pelo timer solutions-backup (vm/inicializar.sh liga o timer quando a VM tem SNAPSHOT_DIAS > 0) um pouco antes
 # do snapshot diário do disco, que leva estas cópias junto para fora da VM (guardadas por SNAPSHOT_DIAS dias).

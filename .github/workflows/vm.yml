@@ -1,6 +1,6 @@
 name: VMs (Keycloak e configuração)
 
-# Publica o Keycloak (realms roots e praia) e reaplica a configuração da VM (compose.yml, Caddyfile...):
+# Publica o Keycloak (realms roots, praia e swellgo) e reaplica a configuração da VM (compose.yml, Caddyfile...):
 #   push na main → HOMOLOGAÇÃO;   tag de versão (v1.2.3) → PRODUÇÃO.
 # As apps são publicadas pelo CI/CD de cada repositório (vm/publicar.sh).
 # Variáveis do repositório, impressas pelo "bash vm/vm.sh <ambiente> github":
