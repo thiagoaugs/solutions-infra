@@ -7,6 +7,8 @@
 #   bash vm/vm.sh <ambiente> github                (re)cria o acesso do GitHub Actions e mostra as variáveis
 #   bash vm/vm.sh <ambiente> atualizar [serviço..] reaplica configuração e imagens que já estão na VM (não constrói)
 #   bash vm/vm.sh <ambiente> voltar <serviço> <v>  volta um serviço para uma versão anterior (ex.: roots-api v1.2.2)
+#   bash vm/vm.sh <ambiente> asaas                 grava na VM a chave e a carteira do Asaas da plataforma (pagamentos-api)
+#   bash vm/vm.sh homologacao aprovar-subconta <e> só sandbox: aprova a subconta da empresa <e> do Swell Go no Asaas
 #   bash vm/vm.sh <ambiente> backup                cópia do banco agora (além da diária; no Cloud SQL, backup sob demanda)
 #   bash vm/vm.sh <ambiente> status                estado da VM, dos contêineres e endereços
 #   bash vm/vm.sh <ambiente> logs <serviço>        acompanha o log de um contêiner (ex.: logs roots-api)
@@ -17,7 +19,7 @@
 # Configuração: vm/homologacao.env e vm/producao.env.
 set -euo pipefail
 VMDIR="$(cd "$(dirname "$0")" && pwd)"
-uso() { sed -n '2,17p' "$0" >&2; exit 2; }
+uso() { sed -n '2,19p' "$0" >&2; exit 2; }
 [[ $# -ge 1 && -f "$VMDIR/${1:-}.env" ]] || uso
 # shellcheck source=homologacao.env
 source "$VMDIR/$1.env"
@@ -46,11 +48,24 @@ ip_banco() {
 sufixo() {
   if [[ -n "$DOMINIO" ]]; then echo "${SUBDOMINIO:+$SUBDOMINIO.}$DOMINIO"; else echo "$(ip_fixo | tr . -).sslip.io"; fi
 }
+# Swell Go no domínio próprio (DOMINIO_SWELLGO): [SUBDOMINIO.] DOMINIO_SWELLGO, ex.: swellgo.com.br e hml.swellgo.com.br.
+# Sem DOMINIO_SWELLGO, swellgo.<sufixo> como os outros.
+host_swellgo() {
+  if [[ -n "${DOMINIO_SWELLGO:-}" ]]; then echo "${SUBDOMINIO:+$SUBDOMINIO.}$DOMINIO_SWELLGO"; else echo "swellgo.$(sufixo)"; fi
+}
+# Endereços que redirecionam para o do Swell Go (mesmo caminho): o antigo swellgo.<sufixo> e, na produção, o www.
+hosts_swellgo_antigos() {
+  [[ -n "${DOMINIO_SWELLGO:-}" ]] || return 0
+  local l=()
+  [[ -n "$DOMINIO" ]] && l+=("swellgo.$(sufixo)")
+  [[ -z "$SUBDOMINIO" ]] && l+=("www.$DOMINIO_SWELLGO")
+  echo "${l[*]}"
+}
 enderecos() {
   local s; s=$(sufixo)
   echo "Roots:    https://roots.$s"
   echo "Swell:    https://swell.$s"
-  echo "Swell Go: https://swellgo.$s"
+  echo "Swell Go: https://$(host_swellgo)/landing/   (app em /app/, portal Itacaré Destino em /itacareDestino/)"
   echo "Keycloak: https://auth.$s   (realms roots, praia e swellgo)"
   echo "Flex:     https://$s   (site institucional)"
   echo "Grafana:  https://monitor.$s   (métricas e alertas, com login; na homologação só com 4 GB, e2-medium)"
@@ -58,9 +73,11 @@ enderecos() {
 }
 # O que a VM lê dos metadados (vm/atualizar.sh e vm/inicializar.sh). Hosts vazios = a VM usa o sslip.io.
 # solutions-db-host: IP privado do Cloud SQL; vazio = PostgreSQL num contêiner da VM.
+# solutions-hosts-swellgo-antigos: endereços (separados por espaço) que redirecionam para o do Swell Go.
 metadados() {
-  local h=""; [[ -n "$DOMINIO" ]] && h=$(sufixo)
-  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-swellgo=${h:+swellgo.$h},solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
+  local h="" sg=""; [[ -n "$DOMINIO" ]] && h=$(sufixo)
+  [[ -n "$DOMINIO" || -n "${DOMINIO_SWELLGO:-}" ]] && sg=$(host_swellgo)
+  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-swellgo=$sg,solutions-hosts-swellgo-antigos=$(hosts_swellgo_antigos),solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
 }
 
 # Cloud SQL (PostgreSQL 16) no projeto e na região da VM, só com IP privado na rede "default" (acesso a serviços
@@ -118,6 +135,12 @@ dns() {
   for n in "${nomes[@]}"; do
     printf '  %-28s A  %s\n' "$n${SUBDOMINIO:+.$SUBDOMINIO}" "$ip"
   done
+  # swellgo.<domínio>: hoje só redireciona para o domínio próprio do Swell Go (mantenha para links e QR Codes antigos)
+  if [[ -n "${DOMINIO_SWELLGO:-}" ]]; then
+    echo "No painel de DNS do domínio $DOMINIO_SWELLGO (Swell Go), crie (tipo A, TTL 3600):"
+    printf '  %-28s A  %s\n' "${SUBDOMINIO:-@}" "$ip"
+    [[ -z "$SUBDOMINIO" ]] && printf '  %-28s A  %s   (redireciona para %s)\n' www "$ip" "$DOMINIO_SWELLGO"
+  fi
   echo "O HTTPS (Let's Encrypt) sai sozinho assim que o DNS responder com esse IP (confira: nslookup auth${SUBDOMINIO:+.$SUBDOMINIO}.$DOMINIO)."
 }
 
@@ -282,6 +305,16 @@ case "$ACAO" in
   voltar)
     [[ $# -eq 2 ]] || { echo "Uso: bash vm/vm.sh $AMBIENTE voltar <serviço> <versão>   (versões: bash vm/vm.sh $AMBIENTE status)" >&2; exit 1; }
     na_vm "sudo docker tag solutions/$1:$2 solutions/$1:latest && sudo bash $REMOTO/atualizar.sh $1"
+    ;;
+
+  asaas)
+    na_vm -t "sudo bash $REMOTO/asaas.sh"
+    ;;
+
+  aprovar-subconta)
+    [[ "$AMBIENTE" != producao ]] || { echo "Só no sandbox (homologação): na produção quem aprova é o Asaas." >&2; exit 1; }
+    [[ "${1:-}" =~ ^[0-9]+$ ]] || { echo "Informe o id da empresa do Swell Go, ex.: bash vm/vm.sh $AMBIENTE aprovar-subconta 1" >&2; exit 1; }
+    na_vm "sudo bash $REMOTO/aprovar-subconta.sh $1"
     ;;
 
   backup)

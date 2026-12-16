@@ -44,9 +44,9 @@ gravar "$GERADO/prometheus/alvos-https.yml" 65534 644 <<EOF
     - https://$HOST_SWELL/api/public/auth-config
   labels: { produto: swell }
 - targets:
-    - https://$HOST_SWELLGO/
+    - https://$HOST_SWELLGO/landing/
     - https://$HOST_SWELLGO/app/
-    - https://$HOST_SWELLGO/itacare/
+    - https://$HOST_SWELLGO/itacareDestino/
     - https://$HOST_SWELLGO/api/public/auth-config
   labels: { produto: swellgo }
 - targets:

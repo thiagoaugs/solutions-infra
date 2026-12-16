@@ -15,15 +15,16 @@ if [[ -z "$PGHOST" || "$PGHOST" == postgres ]]; then
   exit 1
 fi
 # Senhas só por variáveis de ambiente exportadas (não aparecem na linha de comando do docker)
-export PGHOST PGPASSWORD PGSSLMODE=require POSTGRES_USER=postgres ROOTS_OWNER_SENHA SWELL_OWNER_SENHA SWELLGO_OWNER_SENHA KC_DB_SENHA
+export PGHOST PGPASSWORD PGSSLMODE=require POSTGRES_USER=postgres ROOTS_OWNER_SENHA SWELL_OWNER_SENHA SWELLGO_OWNER_SENHA PAGAMENTOS_OWNER_SENHA KC_DB_SENHA
 PGPASSWORD=$(valor PG_SENHA)
 ROOTS_OWNER_SENHA=$(valor ROOTS_OWNER_SENHA)
 SWELL_OWNER_SENHA=$(valor SWELL_OWNER_SENHA)
 SWELLGO_OWNER_SENHA=$(valor SWELLGO_OWNER_SENHA)
+PAGAMENTOS_OWNER_SENHA=$(valor PAGAMENTOS_OWNER_SENHA)
 KC_DB_SENHA=$(valor KC_DB_SENHA)
 
 echo "==> bancos e usuários em $PGHOST"
 docker run --rm -e PGHOST -e PGPASSWORD -e PGSSLMODE -e POSTGRES_USER \
-  -e ROOTS_OWNER_SENHA -e SWELL_OWNER_SENHA -e SWELLGO_OWNER_SENHA -e KC_DB_SENHA \
+  -e ROOTS_OWNER_SENHA -e SWELL_OWNER_SENHA -e SWELLGO_OWNER_SENHA -e PAGAMENTOS_OWNER_SENHA -e KC_DB_SENHA \
   -v "$VMDIR/postgres-init:/init:ro" postgres:16-alpine sh /init/01-bancos.sh
-echo "Pronto: bancos roots, praia, swellgo e keycloak."
+echo "Pronto: bancos roots, praia, swellgo, pagamentos e keycloak."

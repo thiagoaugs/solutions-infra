@@ -53,6 +53,9 @@ SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.
 HOST_ROOTS=$(meta attributes/solutions-host-roots); HOST_ROOTS=${HOST_ROOTS:-roots.$SSLIP}
 HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swell.$SSLIP}
 HOST_SWELLGO=$(meta attributes/solutions-host-swellgo); HOST_SWELLGO=${HOST_SWELLGO:-swellgo.$SSLIP}
+# endereços antigos do Swell Go (ex.: swellgo.flexsolutionsit.com.br, www.swellgo.com.br), separados por espaço:
+# redirecionam para o HOST_SWELLGO (caddy-ativos/swellgo-antigos.caddy, abaixo)
+HOSTS_SWELLGO_ANTIGOS=$(meta attributes/solutions-hosts-swellgo-antigos)
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
@@ -90,6 +93,26 @@ if [[ "$AMBIENTE" == producao ]]; then
 else
   definir DADOS_EXEMPLO true
 fi
+# Pagamentos (pagamentos-api): segredos gerados uma vez, aqui e não só no instalar.sh, porque o compose.yml exige
+# esses valores (${...:?}) em qualquer comando: uma VM que já existia passa a tê-los na primeira atualização.
+# NUNCA regerar a PAGAMENTOS_CHAVE_CIFRA: ela decifra as chaves das subcontas gravadas no banco.
+for chave in PAGAMENTOS_OWNER_SENHA PAGAMENTOS_APP_SENHA PAGAMENTOS_HMAC_SWELL PAGAMENTOS_HMAC_ROOTS \
+             PAGAMENTOS_HMAC_SWELLGO ASAAS_WEBHOOK_TOKEN; do
+  grep -q "^$chave=." "$ENV" || { definir "$chave" "$(openssl rand -hex 24)"; echo "==> $chave gerada em $ENV"; }
+done
+grep -q '^PAGAMENTOS_CHAVE_CIFRA=.' "$ENV" \
+  || { definir PAGAMENTOS_CHAVE_CIFRA "$(openssl rand -base64 32)"; echo "==> PAGAMENTOS_CHAVE_CIFRA gerada em $ENV"; }
+# Asaas: sandbox fora da produção. Chave e carteira da plataforma: bash vm/vm.sh <ambiente> asaas (vm/asaas.sh).
+# Pagador estrangeiro: o sandbox aceita; na produção fica como estiver no .env (padrão false no compose.yml), ligar à
+# mão só depois que o Asaas habilitar o recurso na conta.
+if [[ "$AMBIENTE" == producao ]]; then
+  definir ASAAS_URL https://api.asaas.com/v3
+else
+  definir ASAAS_URL https://api-sandbox.asaas.com/v3
+  definir ASAAS_PAGADOR_ESTRANGEIRO true
+fi
+grep -q '^ASAAS_API_KEY=.' "$ENV" \
+  || echo "    (pagamentos-api sem a chave do Asaas: rode no Cloud Shell  bash vm/vm.sh $AMBIENTE asaas)"
 # Monitoramento (Prometheus, Alertmanager, Grafana e coletores, compose.monitoramento.yml): na produção sempre; na
 # homologação só com 4 GB ou mais (e2-medium). Na e2-small (2 GB) não cabia junto das apps: as JVMs iam para a troca
 # e a roots-api congelava minutos a cada GC (dez/2026: Hikari "Thread starvation", Broken pipe). A conta é pela
@@ -109,7 +132,7 @@ definir COMPOSE_FILE "$ARQUIVOS"
 
 # ------------------------------------------------ subida
 # Serviços das apps só sobem se a imagem já foi publicada (senão o compose tentaria baixá-la e falharia)
-APPS=(keycloak roots-api roots-front swell-api swell-front swellgo-api swellgo-front flex-site)
+APPS=(keycloak roots-api roots-front swell-api swell-front swellgo-api swellgo-front pagamentos-api flex-site)
 PEDIDOS=("$@")
 [[ ${#PEDIDOS[@]} -gt 0 ]] || PEDIDOS=("${APPS[@]}")
 SUBIR=(caddy)
@@ -166,10 +189,27 @@ else
   COMPOSE_FILE="$ARQUIVOS:compose.monitoramento.yml:compose.logs.yml" docker compose rm -sf loki alloy >/dev/null 2>&1 || true
 fi
 SUBIR+=("${MONITOR[@]}")
+# Endereços antigos do Swell Go → HOST_SWELLGO, com o mesmo caminho (links e QR Codes já impressos continuam valendo)
+if [[ -n "${HOSTS_SWELLGO_ANTIGOS// /}" ]]; then
+  # shellcheck disable=SC2016  # {$HOST_SWELLGO} é do Caddy
+  printf '%s {\n\tredir https://{$HOST_SWELLGO}{uri} 308\n}\n' "$(echo $HOSTS_SWELLGO_ANTIGOS | sed 's/ /, /g')" \
+    > caddy-ativos/swellgo-antigos.caddy
+else
+  rm -f caddy-ativos/swellgo-antigos.caddy
+fi
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
   else echo "    (sem imagem solutions/$s ainda: publique pelo GitHub Actions)"; fi
 done
+
+# PostgreSQL no contêiner (homologação): o postgres-init só roda na 1ª criação do volume. Bancos e usuários de apps
+# que chegaram depois (ex.: pagamentos) são criados aqui, antes das apps subirem. Seguro rodar sempre: só cria o
+# que falta. (Produção/Cloud SQL: vm/bancos.sh, pelo "vm.sh producao instalar".)
+if [[ -z "$DB_EXTERNO" ]]; then
+  docker compose up -d --no-build postgres
+  for _ in $(seq 1 30); do docker compose exec -T postgres pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
+  docker compose exec -T postgres sh /docker-entrypoint-initdb.d/01-bancos.sh >/dev/null
+fi
 
 echo "==> subida ($AMBIENTE): ${SUBIR[*]}"
 docker compose up -d --no-build "${SUBIR[@]}"
@@ -197,9 +237,9 @@ docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
-echo "Swell Go: https://$HOST_SWELLGO"
+echo "Swell Go: https://$HOST_SWELLGO/landing/   (app em /app/, portal Itacaré Destino em /itacareDestino/)"
 echo "Keycloak: https://$HOST_AUTH   (realms roots, praia e swellgo)"
-echo "Flex:     https://$HOST_FLEX"
+echo "Flex:     https://$HOST_FLEX   (webhook do Asaas em /api/webhooks/asaas)"
 if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi
 if [[ "$PAINEL" == sim ]]; then echo "Painel:   https://$HOST_PAINEL   (contêineres e logs; usuário admin, senha PAINEL_SENHA do .env)"; fi
 echo "Keycloak e APIs levam alguns minutos para ficar prontos depois de reiniciar."
