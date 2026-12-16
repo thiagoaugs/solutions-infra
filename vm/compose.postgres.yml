@@ -14,6 +14,7 @@ services:
       ROOTS_OWNER_SENHA: ${ROOTS_OWNER_SENHA}
       SWELL_OWNER_SENHA: ${SWELL_OWNER_SENHA}
       SWELLGO_OWNER_SENHA: ${SWELLGO_OWNER_SENHA}
+      PAGAMENTOS_OWNER_SENHA: ${PAGAMENTOS_OWNER_SENHA}
       KC_DB_SENHA: ${KC_DB_SENHA}
     volumes:
       - postgres-dados:/var/lib/postgresql/data
@@ -33,6 +34,8 @@ services:
   swell-api:
     depends_on: { postgres: { condition: service_healthy } }
   swellgo-api:
+    depends_on: { postgres: { condition: service_healthy } }
+  pagamentos-api:
     depends_on: { postgres: { condition: service_healthy } }
 
 volumes:

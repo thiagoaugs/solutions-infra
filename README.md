@@ -12,6 +12,7 @@ aplicação fica nos outros repositórios:
 | `solutions-roots-frontend` | Landing e telas Angular da Roots, vira a imagem `roots-front` |
 | `solutions-swellgo-api` | API Java do Swell Go, vira a imagem `swellgo-api` |
 | `solutions-swellgo-frontend` | Landing e telas Angular do Swell Go, vira a imagem `swellgo-front` |
+| `solutions-pagamentos-api` | Pagamento online (cartão e Pix pelo Asaas, com split) de todos os produtos, vira a imagem `pagamentos-api` |
 | `site-flexSolutions` | Site institucional da Flex (estático), na raiz do domínio de cada VM |
 | **`solutions-infra`** (este) | como e onde tudo roda: VMs, ambientes, Keycloak, monitoramento |
 

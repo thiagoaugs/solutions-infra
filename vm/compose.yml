@@ -7,14 +7,15 @@
 # Variáveis ${...}: arquivo .env desta pasta (senhas geradas na VM pelo instalar.sh, nunca no git; endereços e
 # ambiente preenchidos pelo atualizar.sh a partir dos metadados da VM, que o vm.sh criar grava).
 #
-# Compartilhados pelas apps: UM PostgreSQL (bancos roots, praia, swellgo e keycloak) e UM Keycloak (realms roots, praia
-# e swellgo).
+# Compartilhados pelas apps: UM PostgreSQL (bancos roots, praia, swellgo, pagamentos e keycloak) e UM Keycloak (realms
+# roots, praia e swellgo).
 # Endereço do banco: ${DB_HOST} (postgres = o contêiner) e ${DB_PARAMS} (?sslmode=require no Cloud SQL).
 #   https://HOST_ROOTS   telas da Roots  (/api → roots-api)
 #   https://HOST_SWELL   telas do Swell  (/api → swell-api)
 #   https://HOST_SWELLGO telas do Swell Go (/api → swellgo-api)
 #   https://HOST_AUTH    Keycloak (realms /realms/roots, /realms/praia e /realms/swellgo)
-#   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO)
+#   https://HOST_FLEX    site institucional da Flex (raiz do domínio: hml.DOMINIO / DOMINIO) e o webhook do Asaas
+#                        (/api/webhooks/asaas → pagamentos-api; o resto do pagamentos-api só na rede interna)
 #   https://HOST_PAINEL  painel dos contêineres e logs (Dozzle, com login; só na homologação)
 #   https://HOST_MONITOR Grafana: métricas e alertas (vm/compose.monitoramento.yml, com login)
 # Só o Caddy publica portas (80/443). Os limites de memória abaixo (homologação, e2-medium) são tetos, não reserva
@@ -172,6 +173,11 @@ services:
       WEBPUSH_CHAVE_PUBLICA: ${WEBPUSH_CHAVE_PUBLICA}
       WEBPUSH_CHAVE_PRIVADA: ${WEBPUSH_CHAVE_PRIVADA}
       WEBPUSH_CONTATO: https://${HOST_SWELLGO}
+      # pagamento online (cartão e Pix pelo pagamentos-api, na rede interna). Sem imagem do pagamentos-api a URL
+      # continua aqui: a empresa que tentar abrir a subconta recebe erro, as reservas pelo Pix estático seguem.
+      PAGAMENTOS_URL: http://pagamentos-api:8080
+      PAGAMENTOS_HMAC_SWELLGO: ${PAGAMENTOS_HMAC_SWELLGO:?rode vm/atualizar.sh}
+      SWELLGO_URL_APP: https://${HOST_SWELLGO}/app
       JAVA_TOOL_OPTIONS: *java-api
     mem_limit: 384m
 
@@ -180,6 +186,44 @@ services:
     image: solutions/swellgo-front   # vm/front.Dockerfile
     pull_policy: never
     mem_limit: 64m
+
+  # ------------------------------------------------------------------ Pagamentos (Asaas: cartão à vista e Pix, com split)
+  # Serviço único de pagamento online dos produtos (repositório solutions-pagamentos-api). Só a rede interna fala
+  # com ele: as APIs dos produtos (token de service account do Keycloak) e o Caddy, que publica SÓ o webhook do Asaas
+  # (https://HOST_FLEX/api/webhooks/asaas, ver o Caddyfile). Asaas: sandbox fora da produção (ASAAS_URL, atualizar.sh);
+  # chave e carteira da plataforma no vm/.env (bash vm/vm.sh <ambiente> asaas).
+  pagamentos-api:
+    <<: *sempre
+    image: solutions/pagamentos-api
+    pull_policy: never
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/pagamentos${DB_PARAMS:-}
+      DB_APP_USER: pagamentos_app
+      DB_APP_PASSWORD: ${PAGAMENTOS_APP_SENHA:?rode vm/atualizar.sh}
+      DB_OWNER_USER: pagamentos_owner
+      DB_OWNER_PASSWORD: ${PAGAMENTOS_OWNER_SENHA:?rode vm/atualizar.sh}
+      PAGAMENTOS_AMBIENTE: ${AMBIENTE:?rode vm/instalar.sh}
+      PAGAMENTOS_CHAVE_CIFRA: ${PAGAMENTOS_CHAVE_CIFRA:?rode vm/atualizar.sh}
+      # Keycloak único: os três realms no mesmo endereço (o iss dos tokens), resolvido para o Caddy dentro da VM
+      KEYCLOAK_PRAIA_URL: https://${HOST_AUTH}
+      KEYCLOAK_ROOTS_URL: https://${HOST_AUTH}
+      KEYCLOAK_SWELLGO_URL: https://${HOST_AUTH}
+      ASAAS_URL: ${ASAAS_URL:?rode vm/atualizar.sh}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:-}
+      ASAAS_WALLET_PLATAFORMA: ${ASAAS_WALLET_PLATAFORMA:-}
+      ASAAS_WEBHOOK_URL: https://${HOST_FLEX}/api/webhooks/asaas
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?rode vm/atualizar.sh}
+      # pagador estrangeiro sem CPF: o sandbox aceita; na produção só depois que o Asaas habilitar na conta
+      ASAAS_PAGADOR_ESTRANGEIRO: ${ASAAS_PAGADOR_ESTRANGEIRO:-false}
+      # avisos assinados (HMAC) para a API de cada produto, pela rede interna
+      PAGAMENTOS_HMAC_SWELL: ${PAGAMENTOS_HMAC_SWELL:?rode vm/atualizar.sh}
+      PAGAMENTOS_HMAC_ROOTS: ${PAGAMENTOS_HMAC_ROOTS:?rode vm/atualizar.sh}
+      PAGAMENTOS_HMAC_SWELLGO: ${PAGAMENTOS_HMAC_SWELLGO:?rode vm/atualizar.sh}
+      SWELL_URL_AVISO: http://swell-api:8080/api/integracoes/pagamentos
+      ROOTS_URL_AVISO: http://roots-api:8080/api/integracoes/pagamentos
+      SWELLGO_URL_AVISO: http://swellgo-api:8080/api/integracoes/pagamentos
+      JAVA_TOOL_OPTIONS: *java-api
+    mem_limit: 384m
 
   # ------------------------------------------------------------------ Site institucional da Flex (raiz do domínio)
   flex-site:

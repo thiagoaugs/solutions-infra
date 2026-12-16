@@ -55,6 +55,8 @@ scrape_configs:
         labels: { app: swell-api }
       - targets: ["swellgo-api:8080"]
         labels: { app: swellgo-api }
+      - targets: ["pagamentos-api:8080"]
+        labels: { app: pagamentos-api }
   - job_name: keycloak
     # interface de gerenciamento do Keycloak (KC_METRICS_ENABLED no vm/keycloak.Dockerfile)
     static_configs: [{ targets: ["keycloak:9000"], labels: { app: keycloak } }]

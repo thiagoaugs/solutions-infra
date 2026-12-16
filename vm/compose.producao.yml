@@ -28,3 +28,8 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: *java-api-prod
     mem_limit: 768m
+
+  pagamentos-api:
+    environment:
+      JAVA_TOOL_OPTIONS: *java-api-prod
+    mem_limit: 768m

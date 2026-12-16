@@ -7,6 +7,8 @@
 #   bash vm/vm.sh <ambiente> github                (re)cria o acesso do GitHub Actions e mostra as variáveis
 #   bash vm/vm.sh <ambiente> atualizar [serviço..] reaplica configuração e imagens que já estão na VM (não constrói)
 #   bash vm/vm.sh <ambiente> voltar <serviço> <v>  volta um serviço para uma versão anterior (ex.: roots-api v1.2.2)
+#   bash vm/vm.sh <ambiente> asaas                 grava na VM a chave e a carteira do Asaas da plataforma (pagamentos-api)
+#   bash vm/vm.sh homologacao aprovar-subconta <e> só sandbox: aprova a subconta da empresa <e> do Swell Go no Asaas
 #   bash vm/vm.sh <ambiente> backup                cópia do banco agora (além da diária; no Cloud SQL, backup sob demanda)
 #   bash vm/vm.sh <ambiente> status                estado da VM, dos contêineres e endereços
 #   bash vm/vm.sh <ambiente> logs <serviço>        acompanha o log de um contêiner (ex.: logs roots-api)
@@ -17,7 +19,7 @@
 # Configuração: vm/homologacao.env e vm/producao.env.
 set -euo pipefail
 VMDIR="$(cd "$(dirname "$0")" && pwd)"
-uso() { sed -n '2,17p' "$0" >&2; exit 2; }
+uso() { sed -n '2,19p' "$0" >&2; exit 2; }
 [[ $# -ge 1 && -f "$VMDIR/${1:-}.env" ]] || uso
 # shellcheck source=homologacao.env
 source "$VMDIR/$1.env"
@@ -282,6 +284,16 @@ case "$ACAO" in
   voltar)
     [[ $# -eq 2 ]] || { echo "Uso: bash vm/vm.sh $AMBIENTE voltar <serviço> <versão>   (versões: bash vm/vm.sh $AMBIENTE status)" >&2; exit 1; }
     na_vm "sudo docker tag solutions/$1:$2 solutions/$1:latest && sudo bash $REMOTO/atualizar.sh $1"
+    ;;
+
+  asaas)
+    na_vm -t "sudo bash $REMOTO/asaas.sh"
+    ;;
+
+  aprovar-subconta)
+    [[ "$AMBIENTE" != producao ]] || { echo "Só no sandbox (homologação): na produção quem aprova é o Asaas." >&2; exit 1; }
+    [[ "${1:-}" =~ ^[0-9]+$ ]] || { echo "Informe o id da empresa do Swell Go, ex.: bash vm/vm.sh $AMBIENTE aprovar-subconta 1" >&2; exit 1; }
+    na_vm "sudo bash $REMOTO/aprovar-subconta.sh $1"
     ;;
 
   backup)

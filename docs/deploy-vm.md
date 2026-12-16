@@ -29,6 +29,7 @@ gastos (orçamento só avisa): crie um em Faturamento → Orçamentos e alertas,
 | `postgres` | **só na homologação**: PostgreSQL 16 com os bancos `roots`, `praia`, `swellgo` e `keycloak` (`vm/compose.postgres.yml`). Na produção esses bancos ficam no Cloud SQL |
 | `keycloak` | Keycloak único com os realms `roots`, `praia` e `swellgo` (`vm/keycloak.Dockerfile`, a partir de `keycloak/realm-*.json`) |
 | `roots-api`, `swell-api`, `swellgo-api` | APIs Java (Dockerfile de cada repositório) |
+| `pagamentos-api` | pagamento online dos produtos (cartão à vista e Pix pelo **Asaas**, com split da taxa), banco `pagamentos`. Só a rede interna fala com ele; o Caddy publica **apenas** o webhook do Asaas, em `https://hml.DOMINIO/api/webhooks/asaas` / `https://DOMINIO/api/webhooks/asaas`. Asaas **sandbox** fora da produção. Ver [Pagamentos](#pagamentos-pagamentos-api) |
 | `roots-front`, `swell-front`, `swellgo-front` | landing (pasta `landing/` do repositório do front; sem ela, a raiz só redireciona para `/app/`) na raiz e telas Angular em `/app/` (`vm/front.Dockerfile`) |
 | `painel` | **Dozzle**: lista dos contêineres, logs ao vivo com busca, CPU e memória, em `painel.hml.DOMINIO`, com login (só visualização). **Só na homologação** |
 | `flex-site` | site institucional da Flex (repositório `site-flexSolutions`, estático, `vm/site.Dockerfile`) na raiz do domínio do ambiente |
@@ -122,6 +123,7 @@ tag v1.2.3    → testes → build da imagem no runner → envio por SSH → VM 
 | `solutions-roots-api` / `solutions-praia-api` | `roots-api` / `swell-api` | `ci-cd.yml` |
 | `solutions-roots-frontend` / `solutions-praia-frontend` | `roots-front` / `swell-front` | `ci-cd.yml` |
 | `solutions-swellgo-api` / `solutions-swellgo-frontend` | `swellgo-api` / `swellgo-front` | `ci-cd.yml` |
+| `solutions-pagamentos-api` | `pagamentos-api` | `ci-cd.yml` |
 | `site-flexSolutions` | `flex-site` | `ci-cd.yml` |
 | `solutions-infra` | `keycloak` + configuração (`compose.yml`, `Caddyfile`...) | `vm.yml` |
 
@@ -180,6 +182,32 @@ na VM (homologação: push na `main`; produção: tag `v*`):
    repositórios na conta de deploy), e então push na `main` / tag `v*`.
 6. Confira: landing em `https://swellgo.hml.DOMINIO/`, app em `/app/` e o portal turístico Itacaré Destino em
    `/itacare/` (pasta `landing/itacare` do front), que faz os pedidos do turista pela API pública do Swell Go.
+
+### Pagamentos (pagamentos-api)
+
+Serviço de pagamento online (repositório `solutions-pagamentos-api`), por enquanto usado pelo Swell Go. Em cada
+ambiente, depois que esta mudança do solutions-infra estiver na VM (homologação: push na `main`; produção: tag `v*`):
+
+1. **Segredos e banco: automáticos.** O `atualizar.sh` gera no `vm/.env` o que falta (`PAGAMENTOS_*_SENHA`,
+   `PAGAMENTOS_CHAVE_CIFRA`, `PAGAMENTOS_HMAC_*`, `ASAAS_WEBHOOK_TOKEN`) e, na homologação, cria o banco
+   `pagamentos` e o usuário `pagamentos_owner` no contêiner `postgres` (o `pagamentos_app` é criado pela migração da
+   API). Na produção (Cloud SQL), rode `bash vm/vm.sh producao instalar`, que cria o banco pelo `vm/bancos.sh`.
+   **A `PAGAMENTOS_CHAVE_CIFRA` nunca pode mudar nem se perder**: ela decifra as chaves das subcontas guardadas no
+   banco (o snapshot do disco da produção guarda o `.env`).
+2. **Conta Asaas da plataforma**: `bash vm/vm.sh <ambiente> asaas` pede a chave de API (`$aact_...`, sem aparecer na
+   tela) e o `walletId` e reinicia o pagamentos-api. Homologação: conta do **sandbox**; produção: conta de produção.
+   O `atualizar.sh` escolhe o endereço do Asaas pelo ambiente (`ASAAS_URL`).
+3. **GitHub**: `bash vm/vm.sh <ambiente> github` (libera o repositório novo na conta de deploy) e as variáveis
+   `DEPLOY_VM`, `VM_WIF_PROVIDER_*`, `VM_DEPLOYER_SA_*` no `solutions-pagamentos-api`; então push na `main` / tag `v*`.
+4. **Swell Go**: a `swellgo-api` já recebe `PAGAMENTOS_URL`, `PAGAMENTOS_HMAC_SWELLGO` e `SWELLGO_URL_APP` do
+   `compose.yml`. Publique o pagamentos-api **antes** da versão da `swellgo-api` com o pagamento online.
+5. **Webhook**: cada subconta é criada já com o webhook apontando para `https://<raiz do ambiente>/api/webhooks/asaas`
+   (com o `ASAAS_WEBHOOK_TOKEN`): nada a configurar no painel do Asaas.
+6. **Só no sandbox**: ninguém analisa as subcontas. Depois que a empresa pedir o pagamento online no painel,
+   `bash vm/vm.sh homologacao aprovar-subconta <id da empresa>` e, no painel, "Conferir agora".
+
+Pagador estrangeiro sem CPF: ligado na homologação (o sandbox aceita); na produção, `ASAAS_PAGADOR_ESTRANGEIRO=true` no
+`vm/.env` só depois que o Asaas habilitar o recurso na conta. Métricas: job `apis` do Prometheus.
 
 ### Push do app Android (produção)
 

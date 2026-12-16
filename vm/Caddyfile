@@ -49,9 +49,16 @@ http://:2020 {
 	reverse_proxy keycloak:8080
 }
 
-# Site institucional da Flex (repositório site-flexSolutions, vm/site.Dockerfile) na raiz do domínio do ambiente
+# Site institucional da Flex (repositório site-flexSolutions, vm/site.Dockerfile) na raiz do domínio do ambiente.
+# Aqui também chega o webhook do Asaas: só esta rota do pagamentos-api é pública, o resto fica na rede interna.
+# Nenhum endereço grava log de requisição (PCI-DSS: o cartão digitado no app passa pela swellgo-api).
 {$HOST_FLEX} {
-	reverse_proxy flex-site:80
+	handle /api/webhooks/asaas {
+		reverse_proxy pagamentos-api:8080
+	}
+	handle {
+		reverse_proxy flex-site:80
+	}
 }
 
 # Endereços que só existem em alguns ambientes (o vm/atualizar.sh copia para vm/caddy-ativos/): o painel dos
