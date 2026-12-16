@@ -20,16 +20,28 @@ FROM caddy:2.8-alpine
 COPY --from=build /site /srv
 # /app/...: SPA (rota desconhecida volta para o index.html do app). index/manifest/service worker sem cache; arquivos
 # com hash, cache longo. Resto: landing (página inexistente volta para a página inicial dela); pastas da landing, como
-# /surf/ (projeto de surf do Swell, landing/surf/) e /itacare/ (portal turístico do Swell Go, landing/itacare/), usam
+# /surf/ (projeto de surf do Swell, landing/surf/) e /itacareDestino/ (portal turístico do Swell Go, landing/itacareDestino/), usam
 # o index.html delas. Sem a barra final, redireciona: senão os
 # arquivos relativos da página (style.css...) viriam da raiz. /app/surf/ (endereço antigo) → /surf/, só onde ele existe.
+# Swell Go: a página de vendas fica em landing/landing/ (/landing/) e o portal em landing/itacareDestino/; onde existe
+# /landing/, a raiz vai para lá, e /itacare/ ou /itacaredestino/ (endereços antigos ou digitados) → /itacareDestino/.
 RUN printf '%s\n' \
   ':80 {' \
   '  root * /srv' \
   '  encode gzip' \
   '  redir /app /app/ 308' \
+  '  @raizlanding {' \
+  '    path /' \
+  '    file /landing/index.html' \
+  '  }' \
+  '  redir @raizlanding /landing/ 302' \
+  '  @itacareantigo {' \
+  '    path_regexp ^/(itacare|itacaredestino|ItacareDestino)(/.*)?$' \
+  '    file /itacareDestino/index.html' \
+  '  }' \
+  '  redir @itacareantigo /itacareDestino/ 308' \
   '  @pasta {' \
-  '    path_regexp ^/[a-z0-9-]+$' \
+  '    path_regexp ^/[A-Za-z0-9-]+$' \
   '    file {path}/index.html' \
   '  }' \
   '  redir @pasta {path}/ 308' \

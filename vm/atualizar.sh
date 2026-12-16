@@ -53,6 +53,9 @@ SSLIP="$(meta network-interfaces/0/access-configs/0/external-ip | tr . -).sslip.
 HOST_ROOTS=$(meta attributes/solutions-host-roots); HOST_ROOTS=${HOST_ROOTS:-roots.$SSLIP}
 HOST_SWELL=$(meta attributes/solutions-host-swell); HOST_SWELL=${HOST_SWELL:-swell.$SSLIP}
 HOST_SWELLGO=$(meta attributes/solutions-host-swellgo); HOST_SWELLGO=${HOST_SWELLGO:-swellgo.$SSLIP}
+# endereços antigos do Swell Go (ex.: swellgo.flexsolutionsit.com.br, www.swellgo.com.br), separados por espaço:
+# redirecionam para o HOST_SWELLGO (caddy-ativos/swellgo-antigos.caddy, abaixo)
+HOSTS_SWELLGO_ANTIGOS=$(meta attributes/solutions-hosts-swellgo-antigos)
 HOST_AUTH=$(meta attributes/solutions-host-auth);   HOST_AUTH=${HOST_AUTH:-auth.$SSLIP}
 # Site da Flex: a raiz do domínio do ambiente (roots.hml.DOMINIO → hml.DOMINIO; sem domínio, <ip>.sslip.io)
 HOST_FLEX=${HOST_ROOTS#roots.}
@@ -186,6 +189,14 @@ else
   COMPOSE_FILE="$ARQUIVOS:compose.monitoramento.yml:compose.logs.yml" docker compose rm -sf loki alloy >/dev/null 2>&1 || true
 fi
 SUBIR+=("${MONITOR[@]}")
+# Endereços antigos do Swell Go → HOST_SWELLGO, com o mesmo caminho (links e QR Codes já impressos continuam valendo)
+if [[ -n "${HOSTS_SWELLGO_ANTIGOS// /}" ]]; then
+  # shellcheck disable=SC2016  # {$HOST_SWELLGO} é do Caddy
+  printf '%s {\n\tredir https://{$HOST_SWELLGO}{uri} 308\n}\n' "$(echo $HOSTS_SWELLGO_ANTIGOS | sed 's/ /, /g')" \
+    > caddy-ativos/swellgo-antigos.caddy
+else
+  rm -f caddy-ativos/swellgo-antigos.caddy
+fi
 for s in "${PEDIDOS[@]}"; do
   if docker image inspect "solutions/$s:latest" >/dev/null 2>&1; then SUBIR+=("$s")
   else echo "    (sem imagem solutions/$s ainda: publique pelo GitHub Actions)"; fi
@@ -226,7 +237,7 @@ docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
-echo "Swell Go: https://$HOST_SWELLGO"
+echo "Swell Go: https://$HOST_SWELLGO/landing/   (app em /app/, portal Itacaré Destino em /itacareDestino/)"
 echo "Keycloak: https://$HOST_AUTH   (realms roots, praia e swellgo)"
 echo "Flex:     https://$HOST_FLEX   (webhook do Asaas em /api/webhooks/asaas)"
 if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi

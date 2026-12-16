@@ -34,6 +34,8 @@ http://:2020 {
 	}
 }
 
+# Swell Go (swellgo.com.br): landing de vendas em /landing/ (a raiz leva para lá), app em /app/ e o portal
+# Itacaré Destino em /itacareDestino/ (vm/front.Dockerfile)
 {$HOST_SWELLGO} {
 	encode gzip
 	handle /api/* {
@@ -62,6 +64,7 @@ http://:2020 {
 }
 
 # Endereços que só existem em alguns ambientes (o vm/atualizar.sh copia para vm/caddy-ativos/): o painel dos
-# contêineres e logs (vm/painel.caddy), só na homologação, e o Grafana (vm/monitor.caddy), com o monitoramento ligado.
+# contêineres e logs (vm/painel.caddy), só na homologação, o Grafana (vm/monitor.caddy), com o monitoramento ligado, e
+# os endereços antigos do Swell Go redirecionando para o HOST_SWELLGO (swellgo-antigos.caddy, gerado pelo atualizar.sh).
 # Pasta vazia = nada importado.
 import /etc/caddy/ativos/*.caddy
