@@ -65,7 +65,7 @@ enderecos() {
   local s; s=$(sufixo)
   echo "Roots:    https://roots.$s"
   echo "Swell:    https://swell.$s"
-  echo "Swell Go: https://$(host_swellgo)/landing/   (app em /app/, portal Itacaré Destino em /itacareDestino/)"
+  echo "Swell Go: https://$(host_swellgo)/landing/   (app em /app/, portal Itacaré em /itacare/)"
   echo "Keycloak: https://auth.$s   (realms roots, praia e swellgo)"
   echo "Flex:     https://$s   (site institucional)"
   echo "Grafana:  https://monitor.$s   (métricas e alertas, com login; na homologação só com 4 GB, e2-medium)"

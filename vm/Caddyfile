@@ -35,7 +35,7 @@ http://:2020 {
 }
 
 # Swell Go (swellgo.com.br): página inicial na raiz (destinos e minhas reservas), vendas em /landing/, app em /app/ e o portal
-# Itacaré Destino em /itacareDestino/ (vm/front.Dockerfile)
+# Itacaré em /itacare/ (vm/front.Dockerfile)
 {$HOST_SWELLGO} {
 	encode gzip
 	handle /api/* {

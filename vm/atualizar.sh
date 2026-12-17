@@ -237,7 +237,7 @@ docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 echo
 echo "Roots:    https://$HOST_ROOTS"
 echo "Swell:    https://$HOST_SWELL"
-echo "Swell Go: https://$HOST_SWELLGO/landing/   (app em /app/, portal Itacaré Destino em /itacareDestino/)"
+echo "Swell Go: https://$HOST_SWELLGO/landing/   (app em /app/, portal Itacaré em /itacare/)"
 echo "Keycloak: https://$HOST_AUTH   (realms roots, praia e swellgo)"
 echo "Flex:     https://$HOST_FLEX   (webhook do Asaas em /api/webhooks/asaas)"
 if [[ "$MONITORAMENTO" == sim ]]; then echo "Grafana:  https://$HOST_MONITOR   (métricas e alertas; usuário admin, senha GRAFANA_SENHA do .env)"; fi
