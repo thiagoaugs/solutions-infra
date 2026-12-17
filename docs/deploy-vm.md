@@ -180,14 +180,14 @@ na VM (homologação: push na `main`; produção: tag `v*`):
 5. Nos repositórios `solutions-swellgo-api` e `solutions-swellgo-frontend`, as variáveis `DEPLOY_VM`,
    `VM_WIF_PROVIDER_*` e `VM_DEPLOYER_SA_*` (`bash vm/vm.sh <ambiente> github`, que também libera os dois
    repositórios na conta de deploy), e então push na `main` / tag `v*`.
-6. Confira: landing em `https://hml.swellgo.com.br/landing/`, app em `/app/` e o portal turístico Itacaré Destino em
+6. Confira: página inicial em `https://hml.swellgo.com.br/`, página de vendas em `/landing/`, app em `/app/` e o portal turístico Itacaré Destino em
    `/itacareDestino/` (pasta `landing/itacareDestino` do front), que faz os pedidos do turista pela API pública do
    Swell Go. (Antes do domínio próprio, ver abaixo, era `swellgo.hml.DOMINIO`.)
 
 ### Swell Go no domínio próprio (swellgo.com.br)
 
 `DOMINIO_SWELLGO` no `<ambiente>.env` põe o Swell Go em `swellgo.com.br` (produção) e `hml.swellgo.com.br`
-(homologação): `/landing/` página de vendas (a raiz leva para lá), `/app/` app e `/itacareDestino/` portal. O
+(homologação): `/` página inicial (destino pela localização e minhas reservas), `/landing/` página de vendas, `/app/` app e `/itacareDestino/` portal. O
 endereço antigo (`swellgo.DOMINIO` / `swellgo.hml.DOMINIO`) e, na produção, o `www.swellgo.com.br` redirecionam com o
 mesmo caminho (`caddy-ativos/swellgo-antigos.caddy`, gerado pelo `vm/atualizar.sh`). Para ligar, em cada ambiente:
 

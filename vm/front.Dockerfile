@@ -23,18 +23,14 @@ COPY --from=build /site /srv
 # /surf/ (projeto de surf do Swell, landing/surf/) e /itacareDestino/ (portal turístico do Swell Go, landing/itacareDestino/), usam
 # o index.html delas. Sem a barra final, redireciona: senão os
 # arquivos relativos da página (style.css...) viriam da raiz. /app/surf/ (endereço antigo) → /surf/, só onde ele existe.
-# Swell Go: a página de vendas fica em landing/landing/ (/landing/) e o portal em landing/itacareDestino/; onde existe
-# /landing/, a raiz vai para lá, e /itacare/ ou /itacaredestino/ (endereços antigos ou digitados) → /itacareDestino/.
+# Swell Go: a raiz é a página inicial (landing/index.html: apresentação, destino pela localização e minhas reservas),
+# a página de vendas fica em landing/landing/ (/landing/) e o portal em landing/itacareDestino/; /itacare/ ou
+# /itacaredestino/ (endereços antigos ou digitados) → /itacareDestino/.
 RUN printf '%s\n' \
   ':80 {' \
   '  root * /srv' \
   '  encode gzip' \
   '  redir /app /app/ 308' \
-  '  @raizlanding {' \
-  '    path /' \
-  '    file /landing/index.html' \
-  '  }' \
-  '  redir @raizlanding /landing/ 302' \
   '  @itacareantigo {' \
   '    path_regexp ^/(itacare|itacaredestino|ItacareDestino)(/.*)?$' \
   '    file /itacareDestino/index.html' \
