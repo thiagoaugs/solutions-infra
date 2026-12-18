@@ -81,6 +81,26 @@ troca a senha do usuário `postgres` do Cloud SQL pela `PG_SENHA` desse arquivo.
 `vm.sh apagar` apaga o banco. Tamanho maior: mude `CLOUDSQL_TIER` e rode
 `gcloud sql instances patch solutions-producao-db --tier=<novo> --project solutions-producao` (reinicia o banco).
 
+### Várias cópias da swellgo-api
+
+A `swellgo-api` pode rodar em mais de uma cópia na mesma VM; sem configurar nada, roda uma. Para mudar, na VM (como root):
+
+```bash
+cd /opt/solutions/solutions-infra/vm
+sed -i '/^SWELLGO_API_COPIAS=/d' .env && echo 'SWELLGO_API_COPIAS=2' >> .env
+bash atualizar.sh swellgo-api
+```
+
+O valor fica no `.env` e vale nas próximas publicações. O Caddy e o Prometheus acham as cópias sozinhos. Voltar: `1`.
+
+- **Antes**: a versão publicada da API precisa ter a migração V21 (sem ela, lembretes podem sair repetidos e o limite
+  de tentativas de cartão vale por cópia).
+- **Memória**: cada cópia usa ~250 MB na homologação; na produção o teto é 768 MB por cópia. Na e2-medium (4 GB) os
+  tetos já somam ~3,6 GB: confira a memória livre no Grafana e, se preciso, aumente a máquina antes.
+- **CPU**: as cópias dividem os mesmos 2 vCPUs da VM. Se a CPU já está no limite, o que resolve é uma máquina maior.
+- **Banco**: cada cópia abre até 5 conexões, das 100 do Cloud SQL.
+- **Publicação**: todas as cópias são trocadas juntas, então a API ainda fica fora do ar enquanto a nova versão sobe.
+
 ## Domínio (DNS)
 
 `DOMINIO="flexsolutionsit.com.br"` nos dois `.env`. Vazio = endereços `sslip.io` pelo IP, sem DNS.

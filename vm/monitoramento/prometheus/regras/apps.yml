@@ -11,6 +11,16 @@ groups:
           resumo: "{{ $labels.app }} não responde há 3 min"
           descricao: "O Prometheus não alcança {{ $labels.instance }}. Contêiner parado, reiniciando ou travado. Logs: bash vm/vm.sh <ambiente> logs {{ $labels.app }}."
 
+      - alert: AppSemNenhumaCopia
+        # os alvos da swellgo-api vêm do DNS: se o Prometheus iniciar com todas as cópias paradas, não há alvo para o
+        # AppForaDoAr acusar (se elas param depois, ele mantém os alvos e o AppForaDoAr avisa)
+        expr: absent(up{job="apis", app="swellgo-api"})
+        for: 3m
+        labels: { severidade: critico }
+        annotations:
+          resumo: "{{ $labels.app }} sem nenhuma cópia rodando há 3 min"
+          descricao: "O Prometheus não encontra nenhum contêiner da API. Logs: bash vm/vm.sh <ambiente> logs {{ $labels.app }}."
+
       - alert: EnderecoForaDoAr
         expr: probe_success{job="https"} == 0
         for: 3m
@@ -60,8 +70,8 @@ groups:
 
       - alert: ApiMemoriaJavaAlta
         expr: |
-          sum by (app) (jvm_memory_used_bytes{job="apis", area="heap"})
-            / sum by (app) (jvm_memory_max_bytes{job="apis", area="heap"} > 0) > 0.9
+          sum by (app, instance) (jvm_memory_used_bytes{job="apis", area="heap"})
+            / sum by (app, instance) (jvm_memory_max_bytes{job="apis", area="heap"} > 0) > 0.9
         for: 15m
         labels: { severidade: aviso }
         annotations:

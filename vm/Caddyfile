@@ -39,7 +39,16 @@ http://:2020 {
 {$HOST_SWELLGO} {
 	encode gzip
 	handle /api/* {
-		reverse_proxy swellgo-api:8080
+		# todas as cópias da API (SWELLGO_API_COPIAS): o DNS do Docker devolve o IP de cada uma, relido a cada 5 s.
+		# Cópia que não aceita conexão (reiniciando): a requisição tenta a próxima por até 5 s. POST só é repetido se
+		# nem chegou a conectar, então uma reserva ou pagamento não é enviado duas vezes.
+		reverse_proxy {
+			dynamic a swellgo-api 8080 {
+				refresh 5s
+			}
+			lb_policy round_robin
+			lb_try_duration 5s
+		}
 	}
 	handle {
 		reverse_proxy swellgo-front:80

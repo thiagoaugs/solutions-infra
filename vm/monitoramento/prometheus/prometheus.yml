@@ -53,10 +53,18 @@ scrape_configs:
         labels: { app: roots-api }
       - targets: ["swell-api:8080"]
         labels: { app: swell-api }
-      - targets: ["swellgo-api:8080"]
-        labels: { app: swellgo-api }
       - targets: ["pagamentos-api:8080"]
         labels: { app: pagamentos-api }
+    # swellgo-api: pode ter várias cópias (SWELLGO_API_COPIAS), cada uma é um alvo (instance = IP dela)
+    dns_sd_configs:
+      - names: ["swellgo-api"]
+        type: A
+        port: 8080
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        regex: (.+)
+        target_label: app
   - job_name: keycloak
     # interface de gerenciamento do Keycloak (KC_METRICS_ENABLED no vm/keycloak.Dockerfile)
     static_configs: [{ targets: ["keycloak:9000"], labels: { app: keycloak } }]
