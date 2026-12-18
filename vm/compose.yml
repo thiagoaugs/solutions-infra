@@ -157,6 +157,10 @@ services:
     <<: *sempre
     image: solutions/swellgo-api
     pull_policy: never
+    # cópias iguais da API (SWELLGO_API_COPIAS no vm/.env da VM; sem ela, 1). O Caddy divide as requisições entre elas.
+    # Memória e conexões do banco são de CADA cópia: ver "Várias cópias da swellgo-api" em docs/deploy-vm.md.
+    deploy:
+      replicas: ${SWELLGO_API_COPIAS:-1}
     environment:
       DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:5432/swellgo${DB_PARAMS:-}
       DB_APP_USER: swellgo_app

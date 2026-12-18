@@ -71,6 +71,7 @@ pela tela de perfil do Grafana.
 | Contêineres | `ConteinerReiniciando` 🔴 | 3 reinícios em 15 min (loop) |
 | | `ConteinerMemoriaNoLimite` 🟠, `ConteinerCpuAlta` 🟠 | > 90% do `mem_limit` por 10 min, > 90% de um núcleo por 15 min |
 | Apps | `AppForaDoAr` 🔴 | API, Keycloak ou banco sem responder por 3 min |
+| | `AppSemNenhumaCopia` 🔴 | o Prometheus não encontra nenhuma cópia da `swellgo-api` por 3 min |
 | | `EnderecoForaDoAr` 🔴 / `EnderecoLento` 🟠 | endereço público sem 2xx/HTTPS por 3 min / > 3 s por 10 min |
 | | `CertificadoVencendo` 🟠 | certificado com < 14 dias (o Caddy renova com 30: a renovação falhou) |
 | | `ApiComErros` 🔴 | > 5% de respostas 5xx por 5 min (com movimento mínimo) |
