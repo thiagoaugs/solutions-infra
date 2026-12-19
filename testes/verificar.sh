@@ -2,7 +2,8 @@
 # Verificação da infra das VMs SEM acessar o GCP (roda no GitHub Actions e no seu computador):
 #   bash testes/verificar.sh
 # 1. sintaxe de todos os scripts;  2. valores obrigatórios de cada ambiente (vm/<ambiente>.env);
-# 3. proteção de ambiente e serviço no publicar.sh (nada chega ao GCP com nome errado);
+# 3. proteção de ambiente e serviço no publicar.sh (nada chega ao GCP com nome errado)
+#    e novas tentativas quando o SSH falha;
 # 4. realms do Keycloak: JSON válido e cada ${VARIAVEL} com valor no contêiner (vm/compose.yml).
 # As configurações do monitoramento (Prometheus, Alertmanager, Loki, Alloy) são conferidas pelas ferramentas de cada
 # um, em contêiner, no workflow .github/workflows/verificar.yml.
@@ -47,6 +48,42 @@ for args in "" "staging roots-api ." "homologacao loja-api ." "producao" ; do
   elif grep -q "gcloud chamado" "$TMP/saida"; then falha "publicar.sh '$args' chegou a chamar o gcloud"
   else ok "publicar.sh recusa '${args:-(vazio)}' sem chamar o GCP"; fi
 done
+
+# SSH instável: repete a conexão e o envio, desiste depois de 4 vezes e nunca repete a subida do serviço.
+# gcloud e docker de mentira: anotam cada chamada, e as primeiras FALHAR_* de cada tipo devolvem 255, como o ssh.
+mkdir -p "$TMP/falsos"
+cat > "$TMP/falsos/gcloud" <<'FALSO'
+#!/usr/bin/env bash
+case "$*" in
+  *"instances describe"*) echo RUNNING; exit 0 ;;
+  *"docker load"*) tipo=ENVIO; cat >/dev/null ;;
+  *atualizar.sh*) tipo=SUBIDA ;;
+  *) tipo=CONEXAO ;;
+esac
+echo "$tipo" >> "$CHAMADAS"
+limite="FALHAR_$tipo"
+[[ $(grep -c "^$tipo$" "$CHAMADAS") -gt ${!limite:-0} ]] || exit 255
+FALSO
+cat > "$TMP/falsos/docker" <<'FALSO'
+#!/usr/bin/env bash
+case "$1" in image) echo 1000 ;; save) echo imagem ;; esac
+FALSO
+chmod +x "$TMP/falsos/gcloud" "$TMP/falsos/docker"
+publicacao() {   # DESCRIÇÃO CÓDIGO(0|1) CONEXÕES ENVIOS SUBIDAS [FALHAR_...=n]
+  local nome="$1" sucesso="$2" esperado="$3 $4 $5" codigo=0 n; shift 5
+  : > "$TMP/chamadas"
+  env "$@" CHAMADAS="$TMP/chamadas" PUBLICAR_PAUSA=0 PATH="$TMP/falsos:$PATH" \
+    bash "$RAIZ/vm/publicar.sh" homologacao swellgo-front . >"$TMP/saida" 2>&1 || codigo=1
+  n="$(grep -c '^CONEXAO$' "$TMP/chamadas") $(grep -c '^ENVIO$' "$TMP/chamadas") $(grep -c '^SUBIDA$' "$TMP/chamadas")"
+  if [[ "$codigo" == "$sucesso" && "$n" == "$esperado" ]]; then ok "publicar.sh: $nome"
+  else falha "publicar.sh: $nome (código $codigo; conexões, envios e subidas: $n; esperado $esperado)"; fi
+}
+publicacao "sem falha, envia e sobe uma vez" 0 2 1 1 FALHAR_ENVIO=0
+publicacao "conexão falha 2 vezes e depois vai" 0 4 1 1 FALHAR_CONEXAO=2
+publicacao "envio cai 1 vez e é repetido" 0 2 2 1 FALHAR_ENVIO=1
+publicacao "sem conexão, desiste na 4ª e não sobe nada" 1 4 0 0 FALHAR_CONEXAO=9
+publicacao "envio sempre falhando, não sobe nada" 1 1 4 0 FALHAR_ENVIO=9
+publicacao "erro na subida não é repetido" 1 2 1 1 FALHAR_SUBIDA=9
 
 echo "== 4. realms do Keycloak (keycloak/realm-<app>.json, todos no mesmo contêiner)"
 TEM_PY=0; python3 -c 'import json' 2>/dev/null && TEM_PY=1

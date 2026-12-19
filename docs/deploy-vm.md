@@ -154,6 +154,9 @@ O login no GCP é sem chave (Workload Identity Federation): na homologação só
 assumem a conta `vm-deployer` do ambiente, que só consegue ver a VM e entrar nela por SSH (OS Login).
 Pull requests rodam só os testes.
 
+Se o SSH falhar, o `publicar.sh` tenta a conexão e o envio da imagem até 4 vezes (esperas de 15, 30 e 60 s). A subida do
+serviço na VM roda uma vez só. Falhou nas 4: o motivo está logo acima do erro no log; a versão anterior continua no ar.
+
 Arquivos em `vm/`: `homologacao.env` e `producao.env` (configuração), `vm.sh` (comandos no Cloud Shell),
 `publicar.sh` (roda no GitHub Actions), `compose.yml`, `compose.postgres.yml` e `compose.producao.yml`, `Caddyfile`,
 `keycloak.Dockerfile`, `front.Dockerfile`, `inicializar.sh` (roda a cada boot: Docker, atualizações de segurança,

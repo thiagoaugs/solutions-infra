@@ -22,7 +22,25 @@ IMAGEM="solutions/$SERVICO"
 G=(--project "$PROJETO")
 # chave de host nova a cada runner: aceitar sem perguntar (o acesso em si é controlado pelo IAM/OS Login)
 SSH=(gcloud compute ssh "$VM" --zone "$ZONA" "${G[@]}" --quiet --strict-host-key-checking=no
-     --ssh-flag=-oServerAliveInterval=30)
+     --ssh-flag=-oServerAliveInterval=30 --ssh-flag=-oConnectTimeout=20)
+# O SSH pode falhar por um instante (chave nova do runner ainda chegando ao OS Login, VM ocupada, queda no envio):
+# tenta de novo antes de desistir. Só para o que pode ser repetido sem efeito colateral.
+TENTATIVAS=4
+PAUSA="${PUBLICAR_PAUSA:-15}"   # segundos; dobra a cada falha (15, 30, 60)
+repetir() {   # DESCRIÇÃO COMANDO [ARGUMENTOS...]
+  local oque="$1" n=1 espera="$PAUSA"; shift
+  until "$@"; do
+    if (( n >= TENTATIVAS )); then
+      echo "::error::$oque falhou $TENTATIVAS vezes na VM $VM. O motivo está nas linhas acima." >&2
+      return 1
+    fi
+    echo "::warning::$oque falhou (tentativa $n de $TENTATIVAS). Nova tentativa em ${espera}s." >&2
+    sleep "$espera"
+    n=$((n + 1)); espera=$((espera * 2))
+  done
+}
+conectar() { "${SSH[@]}" --command true; }
+enviar() { docker save "${TAGS[@]}" | gzip -1 | "${SSH[@]}" --command 'gunzip | sudo docker load'; }
 
 ESTADO=$(gcloud compute instances describe "$VM" --zone "$ZONA" "${G[@]}" --format='value(status)')
 if [[ "$ESTADO" != RUNNING ]]; then
@@ -39,7 +57,10 @@ for t in "${TAGS[@]}"; do ARGS+=(-t "$t"); done
 docker build "${ARGS[@]}" "$CONTEXTO"
 
 echo "==> envio para a VM $VM ($(docker image inspect "$IMAGEM:latest" --format '{{.Size}}' | numfmt --to=iec) sem compressão)"
-docker save "${TAGS[@]}" | gzip -1 | "${SSH[@]}" --command 'gunzip | sudo docker load'
+repetir "Conexão SSH" conectar
+repetir "Envio da imagem" enviar
 
+# A subida roda uma vez só (repetir no meio dela poderia reiniciar o serviço de novo): antes, garante a conexão
 echo "==> subida de $SERVICO"
+repetir "Conexão SSH" conectar
 "${SSH[@]}" --command "sudo bash /opt/solutions/solutions-infra/vm/atualizar.sh $SERVICO"
