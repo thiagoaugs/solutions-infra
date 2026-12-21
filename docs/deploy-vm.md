@@ -255,6 +255,32 @@ nesse projeto Firebase (o do `google-services.json` do app). A API pega a creden
 A conta de serviço só pode ser escolhida ao **criar** a VM: se decidir depois, é preciso parar a VM e trocar
 (`gcloud compute instances set-service-account`). O Web Push (navegador) funciona sempre, sem Firebase.
 
+### Fotos do Swell Go (Cloud Storage)
+
+As fotos dos cadastros (empresa, passeios, barcos e veículos, quartos e equipe) ficam num bucket do Cloud Storage, na
+mesma região da VM (`FOTOS_BUCKET` no `<ambiente>.env`). O navegador reduz a foto antes de enviar (JPEG até 2000 px e
+uma miniatura até 640 px); a swellgo-api confere e grava no bucket; o cliente baixa direto de
+`https://storage.googleapis.com/<bucket>/...`, sem passar pela VM. Cada foto nova tem um nome novo, com cache de um ano.
+
+```bash
+bash vm/vm.sh homologacao fotos
+```
+
+O comando cria o bucket com leitura pública, dá à conta de serviço da VM permissão só nele (`roles/storage.objectUser`),
+grava o nome do bucket nos metadados e reinicia a swellgo-api com `SWELLGO_FOTOS_BUCKET`. A API pega o token pelo
+servidor de metadados: nenhuma chave fica na VM. **VM sem conta de serviço** (sem Firebase, o caso de hoje): o comando
+cria a `vm-fotos` e precisa **desligar a VM por alguns minutos** para trocá-la; ele pede confirmação antes. Na produção,
+rode num horário de pouco movimento.
+
+Até rodar o comando, o painel mostra que o envio de fotos ainda não está ligado (o resto funciona normalmente).
+
+Custo (preços de tabela do Cloud Storage, confira na calculadora): armazenamento Standard por GB/mês (centavos para
+milhares de fotos), operações (US$ 0,005 por mil envios) e, o que mais pesa, o tráfego de saída para a internet
+(~US$ 0,12/GiB). A homologação em `us-east1` entra na cota grátis (5 GB e 100 GB de saída por mês).
+
+Uma CDN (Cloud CDN) exige um balanceador de carga com custo fixo: só vale com muito tráfego. O banco guarda
+só o nome do arquivo: para trocar a origem das fotos, basta a API passar a montar outro endereço.
+
 ## Dia a dia
 
 Push na `main` e tags publicam sozinhos. No Cloud Shell:

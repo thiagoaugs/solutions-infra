@@ -182,6 +182,10 @@ services:
       PAGAMENTOS_URL: http://pagamentos-api:8080
       PAGAMENTOS_HMAC_SWELLGO: ${PAGAMENTOS_HMAC_SWELLGO:?rode vm/atualizar.sh}
       SWELLGO_URL_APP: https://${HOST_SWELLGO}/app
+      # fotos dos cadastros no bucket do Cloud Storage (vm.sh <ambiente> fotos), gravadas com a conta de serviço da VM.
+      # Sem bucket o envio fica desligado: a pasta local da API não serve com várias cópias nem sobrevive ao contêiner.
+      SWELLGO_FOTOS_BUCKET: ${SWELLGO_FOTOS_BUCKET:-}
+      SWELLGO_FOTOS_PASTA: ""
       JAVA_TOOL_OPTIONS: *java-api
     mem_limit: 384m
 

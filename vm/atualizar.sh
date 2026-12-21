@@ -71,6 +71,8 @@ definir HOST_FLEX "$HOST_FLEX"
 definir HOST_PAINEL "$HOST_PAINEL"
 definir HOST_MONITOR "$HOST_MONITOR"
 definir FIREBASE_PROJETO "$FIREBASE"
+# bucket das fotos do Swell Go (gravado pelo vm.sh fotos depois de criar o bucket e a permissão); vazio = desligado
+definir SWELLGO_FOTOS_BUCKET "$(meta attributes/solutions-fotos-bucket)"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
 # Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
 DB_EXTERNO=$(meta attributes/solutions-db-host)
