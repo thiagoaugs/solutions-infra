@@ -8,6 +8,7 @@
 #   bash vm/vm.sh <ambiente> atualizar [serviço..] reaplica configuração e imagens que já estão na VM (não constrói)
 #   bash vm/vm.sh <ambiente> voltar <serviço> <v>  volta um serviço para uma versão anterior (ex.: roots-api v1.2.2)
 #   bash vm/vm.sh <ambiente> asaas                 grava na VM a chave e a carteira do Asaas da plataforma (pagamentos-api)
+#   bash vm/vm.sh <ambiente> fotos                 bucket das fotos do Swell Go e permissão da VM (pode reiniciar a VM)
 #   bash vm/vm.sh homologacao aprovar-subconta <e> só sandbox: aprova a subconta da empresa <e> do Swell Go no Asaas
 #   bash vm/vm.sh <ambiente> backup                cópia do banco agora (além da diária; no Cloud SQL, backup sob demanda)
 #   bash vm/vm.sh <ambiente> status                estado da VM, dos contêineres e endereços
@@ -19,7 +20,7 @@
 # Configuração: vm/homologacao.env e vm/producao.env.
 set -euo pipefail
 VMDIR="$(cd "$(dirname "$0")" && pwd)"
-uso() { sed -n '2,19p' "$0" >&2; exit 2; }
+uso() { sed -n '2,20p' "$0" >&2; exit 2; }
 [[ $# -ge 1 && -f "$VMDIR/${1:-}.env" ]] || uso
 # shellcheck source=homologacao.env
 source "$VMDIR/$1.env"
@@ -32,6 +33,9 @@ FIREWALL="$VM-web"
 POLITICA_SNAPSHOT="$VM-snapshot"
 POOL="github-vm"
 CONTA_PUSH="vm-push"
+# conta de serviço da VM quando ela não tem a do push: só grava no bucket das fotos
+CONTA_FOTOS="vm-fotos"
+FOTOS_BUCKET="${FOTOS_BUCKET:-}"
 na_vm() { gcloud compute ssh "$VM" --zone "$ZONA" "${G[@]}" -- "$@"; }
 existe() { "$@" >/dev/null 2>&1; }
 passo() { echo; echo "==> $*"; }
@@ -74,10 +78,63 @@ enderecos() {
 # O que a VM lê dos metadados (vm/atualizar.sh e vm/inicializar.sh). Hosts vazios = a VM usa o sslip.io.
 # solutions-db-host: IP privado do Cloud SQL; vazio = PostgreSQL num contêiner da VM.
 # solutions-hosts-swellgo-antigos: endereços (separados por espaço) que redirecionam para o do Swell Go.
+# solutions-fotos-bucket: bucket das fotos do Swell Go, só depois de criado (vm.sh fotos); vazio = envio de fotos desligado.
 metadados() {
   local h="" sg=""; [[ -n "$DOMINIO" ]] && h=$(sufixo)
   [[ -n "$DOMINIO" || -n "${DOMINIO_SWELLGO:-}" ]] && sg=$(host_swellgo)
-  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-swellgo=$sg,solutions-hosts-swellgo-antigos=$(hosts_swellgo_antigos),solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco)"
+  echo "solutions-ambiente=$AMBIENTE,solutions-host-roots=${h:+roots.$h},solutions-host-swell=${h:+swell.$h},solutions-host-swellgo=$sg,solutions-hosts-swellgo-antigos=$(hosts_swellgo_antigos),solutions-host-auth=${h:+auth.$h},solutions-firebase=$FIREBASE_PROJETO,solutions-backup=$([[ $SNAPSHOT_DIAS -gt 0 ]] && echo sim || echo nao),solutions-db-host=$(ip_banco),solutions-fotos-bucket=$(bucket_fotos)"
+}
+# O bucket das fotos, se já existe (vazio antes do "vm.sh fotos")
+bucket_fotos() {
+  [[ -n "$FOTOS_BUCKET" ]] && existe gcloud storage buckets describe "gs://$FOTOS_BUCKET" "${G[@]}" && echo "$FOTOS_BUCKET"
+  return 0
+}
+
+# Fotos do Swell Go: bucket com leitura pública (o navegador baixa direto de storage.googleapis.com) e a conta de
+# serviço da VM gravando só nele. A API pega o token pelo servidor de metadados: nenhuma chave na VM.
+# A VM sem conta de serviço (sem Firebase) ganha a vm-fotos, o que exige desligá-la por alguns minutos.
+fotos() {
+  [[ -n "$FOTOS_BUCKET" ]] || { echo "Defina FOTOS_BUCKET em vm/$AMBIENTE.env" >&2; exit 1; }
+  gcloud services enable storage.googleapis.com "${G[@]}"
+
+  passo "Bucket gs://$FOTOS_BUCKET ($REGIAO, Standard, leitura pública)"
+  existe gcloud storage buckets describe "gs://$FOTOS_BUCKET" "${G[@]}" || \
+    gcloud storage buckets create "gs://$FOTOS_BUCKET" --location="$REGIAO" --default-storage-class=STANDARD \
+      --uniform-bucket-level-access "${G[@]}"
+  gcloud storage buckets add-iam-policy-binding "gs://$FOTOS_BUCKET" "${G[@]}" >/dev/null \
+    --member=allUsers --role=roles/storage.objectViewer
+
+  local sa
+  sa=$(gcloud compute instances describe "$VM" --zone "$ZONA" "${G[@]}" --format='value(serviceAccounts[0].email)')
+  if [[ -z "$sa" ]]; then
+    sa=$(conta "$CONTA_FOTOS")
+    passo "Conta de serviço $sa para a VM"
+    existe gcloud iam service-accounts describe "$sa" "${G[@]}" || \
+      gcloud iam service-accounts create "$CONTA_FOTOS" --display-name="Fotos do Swell Go a partir da VM" "${G[@]}"
+    # o deploy do GitHub entra por OS Login: precisa poder "agir como" a conta da VM
+    if existe gcloud iam service-accounts describe "$(conta "$CONTA_DEPLOY")" "${G[@]}"; then
+      gcloud iam service-accounts add-iam-policy-binding "$sa" "${G[@]}" >/dev/null \
+        --member="serviceAccount:$(conta "$CONTA_DEPLOY")" --role=roles/iam.serviceAccountUser
+    fi
+    echo "A VM $VM fica DESLIGADA por alguns minutos para receber a conta de serviço (as apps param nesse tempo)."
+    read -r -p "Continuar? Digite sim: " CONFIRMA
+    [[ "$CONFIRMA" == sim ]] || { echo "Cancelado. O bucket ficou criado; rode de novo para terminar."; exit 1; }
+    gcloud compute instances stop "$VM" --zone "$ZONA" "${G[@]}"
+    gcloud compute instances set-service-account "$VM" --zone "$ZONA" "${G[@]}" \
+      --service-account="$sa" --scopes=cloud-platform
+    gcloud compute instances start "$VM" --zone "$ZONA" "${G[@]}"
+  fi
+
+  passo "Permissão da $sa só no bucket (criar e apagar fotos)"
+  gcloud storage buckets add-iam-policy-binding "gs://$FOTOS_BUCKET" "${G[@]}" >/dev/null \
+    --member="serviceAccount:$sa" --role=roles/storage.objectUser
+
+  passo "Liga as fotos na swellgo-api"
+  gcloud compute instances add-metadata "$VM" --zone "$ZONA" "${G[@]}" --metadata="$(metadados)"
+  echo "Esperando a VM aceitar SSH..."
+  for i in $(seq 1 20); do na_vm true 2>/dev/null && break; sleep 10; done
+  na_vm "sudo bash $REMOTO/atualizar.sh"
+  echo "Pronto: as fotos vão para gs://$FOTOS_BUCKET (https://storage.googleapis.com/$FOTOS_BUCKET/...)."
 }
 
 # Cloud SQL (PostgreSQL 16) no projeto e na região da VM, só com IP privado na rede "default" (acesso a serviços
@@ -159,11 +216,14 @@ github() {
     gcloud projects add-iam-policy-binding "$PROJETO" --condition=None --quiet >/dev/null \
       --member="serviceAccount:$(conta "$CONTA_DEPLOY")" --role="$papel"
   done
-  # VM com conta de serviço (push): o OS Login exige poder "agir como" ela para entrar
-  if existe gcloud iam service-accounts describe "$(conta "$CONTA_PUSH")" "${G[@]}"; then
-    gcloud iam service-accounts add-iam-policy-binding "$(conta "$CONTA_PUSH")" "${G[@]}" >/dev/null \
-      --member="serviceAccount:$(conta "$CONTA_DEPLOY")" --role=roles/iam.serviceAccountUser
-  fi
+  # VM com conta de serviço (push ou fotos): o OS Login exige poder "agir como" ela para entrar
+  local sa_vm
+  for sa_vm in "$CONTA_PUSH" "$CONTA_FOTOS"; do
+    if existe gcloud iam service-accounts describe "$(conta "$sa_vm")" "${G[@]}"; then
+      gcloud iam service-accounts add-iam-policy-binding "$(conta "$sa_vm")" "${G[@]}" >/dev/null \
+        --member="serviceAccount:$(conta "$CONTA_DEPLOY")" --role=roles/iam.serviceAccountUser
+    fi
+  done
 
   passo "Workload Identity Federation para: ${repos[*]} ($GITHUB_REF_CONDICAO)"
   local condicao
@@ -309,6 +369,10 @@ case "$ACAO" in
 
   asaas)
     na_vm -t "sudo bash $REMOTO/asaas.sh"
+    ;;
+
+  fotos)
+    fotos
     ;;
 
   aprovar-subconta)
