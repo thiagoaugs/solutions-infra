@@ -73,6 +73,9 @@ definir HOST_MONITOR "$HOST_MONITOR"
 definir FIREBASE_PROJETO "$FIREBASE"
 # bucket das fotos do Swell Go (gravado pelo vm.sh fotos depois de criar o bucket e a permissão); vazio = desligado
 definir SWELLGO_FOTOS_BUCKET "$(meta attributes/solutions-fotos-bucket)"
+# tradução dos cadastros do Swell Go (gravado pelo vm.sh traducao); vazio = desligada
+definir SWELLGO_TRADUCAO_PROJETO "$(meta attributes/solutions-traducao-projeto)"
+definir SWELLGO_TRADUCAO_LIMITE_MENSAL "$(meta attributes/solutions-traducao-limite)"
 definir PUSH_HABILITADO "$([[ -n "$FIREBASE" ]] && echo true || echo false)"
 # Banco: Cloud SQL (IP privado nos metadados, gravado pelo vm.sh criar) ou PostgreSQL num contêiner da VM
 DB_EXTERNO=$(meta attributes/solutions-db-host)

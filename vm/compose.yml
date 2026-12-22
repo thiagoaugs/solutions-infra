@@ -186,6 +186,9 @@ services:
       # Sem bucket o envio fica desligado: a pasta local da API não serve com várias cópias nem sobrevive ao contêiner.
       SWELLGO_FOTOS_BUCKET: ${SWELLGO_FOTOS_BUCKET:-}
       SWELLGO_FOTOS_PASTA: ""
+      # tradução dos cadastros para o turista (vm.sh <ambiente> traducao), com a conta de serviço da VM. Sem projeto, desligada
+      SWELLGO_TRADUCAO_PROJETO: ${SWELLGO_TRADUCAO_PROJETO:-}
+      SWELLGO_TRADUCAO_LIMITE_MENSAL: ${SWELLGO_TRADUCAO_LIMITE_MENSAL:-0}
       JAVA_TOOL_OPTIONS: *java-api
     mem_limit: 384m
 

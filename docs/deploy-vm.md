@@ -281,6 +281,26 @@ milhares de fotos), operações (US$ 0,005 por mil envios) e, o que mais pesa, o
 Uma CDN (Cloud CDN) exige um balanceador de carga com custo fixo: só vale com muito tráfego. O banco guarda
 só o nome do arquivo: para trocar a origem das fotos, basta a API passar a montar outro endereço.
 
+### Tradução dos cadastros do Swell Go (Google Cloud Translation)
+
+A swellgo-api traduz os cadastros para inglês e espanhol (`docs/traducao-automatica.md` no repositório dela).
+
+```bash
+bash vm/vm.sh homologacao traducao
+```
+
+O comando ativa a API de tradução, dá à conta de serviço da VM só a permissão de traduzir (`roles/cloudtranslate.user`),
+grava o projeto e o limite nos metadados e reinicia a swellgo-api. **VM sem conta de serviço**: vale o mesmo das fotos,
+a VM desliga por alguns minutos, com confirmação.
+
+Para ficar na cota gratuita (500 mil caracteres por mês, somando os dois projetos) há dois limites, no `<ambiente>.env`:
+`TRADUCAO_LIMITE_MENSAL`, respeitado pela API, e `TRADUCAO_LIMITE_DIARIO`, que **você ajusta no console do Google**
+(o padrão lá é ilimitado). O comando mostra o endereço e só continua depois da confirmação. Crie também um alerta de
+orçamento no faturamento.
+
+Para desligar: `gcloud services disable translate.googleapis.com --project <projeto>` e
+`bash vm/vm.sh <ambiente> configurar`. O que já foi traduzido continua aparecendo.
+
 ## Dia a dia
 
 Push na `main` e tags publicam sozinhos. No Cloud Shell:
