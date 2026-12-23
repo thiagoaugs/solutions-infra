@@ -96,14 +96,14 @@ bucket_fotos() {
 # Tradução ligada = a API do Google ativa no projeto e a permissão de traduzir, que o "vm.sh traducao" só dá depois da
 # confirmação do limite diário
 metadados_traducao() {
-  local p="" l=""
+  local projeto="" limite=""
   if [[ -n "$TRADUCAO_LIMITE_MENSAL" && -n "$(gcloud services list --enabled "${G[@]}" \
       --filter='config.name=translate.googleapis.com' --format='value(config.name)' 2>/dev/null)" \
       && -n "$(gcloud projects get-iam-policy "$PROJETO" --flatten=bindings \
       --filter='bindings.role=roles/cloudtranslate.user' --format='value(bindings.role)' 2>/dev/null)" ]]; then
-    p=$PROJETO; l=$TRADUCAO_LIMITE_MENSAL
+    projeto=$PROJETO; limite=$TRADUCAO_LIMITE_MENSAL
   fi
-  echo "solutions-traducao-projeto=$p,solutions-traducao-limite=$l"
+  echo "solutions-traducao-projeto=$projeto,solutions-traducao-limite=$limite"
 }
 
 # Conta de serviço da VM, em SA_VM. A VM sem nenhuma (sem Firebase) ganha a vm-fotos, o que exige desligá-la por
