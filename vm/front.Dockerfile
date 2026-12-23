@@ -14,6 +14,7 @@ RUN npx ng build --base-href /app/ \
  && if [ -d landing ]; then cp -r landing/. /site/; \
     else printf '<!doctype html><meta http-equiv="refresh" content="0; url=/app/"><a href="/app/">Abrir o app</a>\n' > /site/index.html; fi \
  && rm -f /site/README.md \
+ && if [ -f seo/gerar.mjs ]; then node seo/gerar.mjs /site; fi \
  && cp -r dist/*/browser/. /site/app/
 
 FROM caddy:2.8-alpine
@@ -23,6 +24,9 @@ COPY --from=build /site /srv
 # /surf/ (projeto de surf do Swell, landing/surf/) e /itacare/ (portal turístico do Swell Go, landing/itacare/), usam
 # o index.html delas. Sem a barra final, redireciona: senão os
 # arquivos relativos da página (style.css...) viriam da raiz. /app/surf/ (endereço antigo) → /surf/, só onde ele existe.
+# Buscadores (SEO): seo/gerar.mjs do repositório, se existir, gera as páginas por idioma, o sitemap.xml e o robots.txt.
+# Homologação (hml.* e *.sslip.io) e as telas com código de reserva ou login saem com X-Robots-Tag: noindex. Landing com
+# 404.html: endereço inexistente responde 404 com ela; sem 404.html, volta para a página inicial, como antes.
 # Swell Go: a raiz é a página inicial (landing/index.html: apresentação, destino pela localização e minhas reservas),
 # a página de vendas fica em landing/landing/ (/landing/) e o portal em landing/itacare/; /itacareDestino/ ou
 # /itacaredestino/ (endereços antigos, qualquer maiúscula/minúscula) → /itacare/.
@@ -37,7 +41,7 @@ RUN printf '%s\n' \
   '  }' \
   '  redir @itacareantigo /itacare/ 308' \
   '  @pasta {' \
-  '    path_regexp ^/[A-Za-z0-9-]+$' \
+  '    path_regexp ^(/[A-Za-z0-9-]+)+$' \
   '    file {path}/index.html' \
   '  }' \
   '  redir @pasta {path}/ 308' \
@@ -46,10 +50,27 @@ RUN printf '%s\n' \
   '    file /surf/index.html' \
   '  }' \
   '  redir @surfantigo /surf/ 308' \
-  '  @semcache path / /index.html /script.js /style.css /*/ /*/index.html /*/script.js /*/style.css /app/ /app/index.html /app/manifest.webmanifest /app/ngsw-worker.js /app/ngsw.json /app/safety-worker.js /app/worker-basic.min.js' \
+  '  @semcache path / *.html /*/en/ /*/es/ /landing/*/ /index.html /script.js /style.css /*/ /*/index.html /*/script.js /*/style.css /app/ /app/index.html /app/manifest.webmanifest /app/ngsw-worker.js /app/ngsw.json /app/safety-worker.js /app/worker-basic.min.js' \
   '  header @semcache Cache-Control "no-cache"' \
   '  @hash path_regexp \-[A-Z0-9]{8,}\.(js|css)$' \
   '  header @hash Cache-Control "public, max-age=31536000, immutable"' \
+  '  @naoindexar header_regexp Host (^|\.)hml\.|\.sslip\.io' \
+  '  header @naoindexar X-Robots-Tag "noindex, nofollow"' \
+  '  @privadas path /app/reserva/* /app/saque/* /app/painel /app/painel/* /app/plataforma /app/plataforma/* /app/entrar /app/entrar/*' \
+  '  header @privadas X-Robots-Tag "noindex"' \
+  '  @inexistente {' \
+  '    not path /app/*' \
+  '    not file {path} {path}.html {path}/index.html' \
+  '    file /404.html' \
+  '  }' \
+  '  handle @inexistente {' \
+  '    error 404' \
+  '  }' \
+  '  handle_errors {' \
+  '    @com404 file /404.html' \
+  '    rewrite @com404 /404.html' \
+  '    file_server' \
+  '  }' \
   '  handle /app/* {' \
   '    try_files {path} {path}/index.html /app/index.html' \
   '    file_server' \
